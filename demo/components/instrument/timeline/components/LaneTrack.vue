@@ -47,7 +47,7 @@
             @pointermove="onHostPointerMove"
             @pointerup="onHostPointerUp"
             @pointercancel="onHostPointerUp"
-            @lostpointercapture="onHostPointerUp"
+            @lostpointercapture="onHostLostCapture"
             @keydown="onHostKeydown"
             @keyup="onHostKeyup"
             @blur="emit('scrubEnd')"
@@ -122,10 +122,12 @@ export interface LaneTrackTick {
 
 /** A drag an adapter begins on one of its items: `move` receives the pointer's
  *  value in the track's domain (projected, clamped); returning `false` ends the
- *  gesture (the dragged item is gone). `end` runs once when it ends. */
+ *  gesture (the dragged item is gone). `end` runs once when it ends;
+ *  `cancelled` says the press was taken away (a finger's swipe across the
+ *  band became the page's scroll), so it was neither a drag nor a tap. */
 export interface LaneTrackDrag {
     move: (value: number) => void | false;
-    end?: () => void;
+    end?: (cancelled: boolean) => void;
 }
 
 /** Begin a drag on an item from its own pointerdown. Returns the press's value
@@ -228,17 +230,26 @@ const valueAt = (event: PointerEvent): number | null => {
 //   handlers alone).
 // • Capture is taken on the HOST — the one node no keyed re-render moves —
 //   never on `event.target` (an item's transient node).
+// • A FINGER's press on the band waits to be read (owner: a swipe scrolls the
+//   page unless the element was tapped first). Moved along the band past a
+//   slop, it scrubs from where the finger is; moved across it, it is the
+//   page's scroll and moves nothing here; lifted where it landed, it is a tap
+//   and seeks there. A mouse or pen press scrubs at once.
 type Gesture =
     | { kind: "scrub"; pointerId: number }
-    | { kind: "drag"; pointerId: number; drag: LaneTrackDrag };
+    | { kind: "drag"; pointerId: number; drag: LaneTrackDrag }
+    | { kind: "finger"; pointerId: number; x: number; y: number };
+
+/** How far a finger travels before its press reads as a swipe (px). */
+const FINGER_SLOP = 6;
 
 const gesture = shallowRef<Gesture | null>(null);
 const activePointers = new Set<number>();
 let gestureSuppressed = false;
 
-const finish = (live: Gesture) => {
-    if (live.kind === "drag") live.drag.end?.();
-    else emit("scrubEnd");
+const finish = (live: Gesture, cancelled = false) => {
+    if (live.kind === "drag") live.drag.end?.(cancelled);
+    else if (live.kind === "scrub") emit("scrubEnd");
 };
 
 const endGesture = () => {
@@ -283,6 +294,12 @@ const scrubAt = (event: PointerEvent) => emit("scrub", valueAt(event) ?? props.v
 
 const onHostPointerDown = (event: PointerEvent) => {
     if (!admitPress(event)) return;
+    if (event.pointerType === "touch") {
+        // The track owns the press: the sheet around it never drags from here.
+        event.stopPropagation();
+        gesture.value = { kind: "finger", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+        return;
+    }
     if (!beginGesture(event, { kind: "scrub", pointerId: event.pointerId })) return;
     // The track owns the press it begins: a sheet around it (the phone's
     // controls sheet drags its detents from any plain content) never takes the
@@ -290,6 +307,14 @@ const onHostPointerDown = (event: PointerEvent) => {
     event.stopPropagation();
     emit("scrubStart");
     scrubAt(event);
+};
+
+/** A finger's press read as a scrub: from where the finger is now. */
+const beginFingerScrub = (event: PointerEvent): boolean => {
+    if (!beginGesture(event, { kind: "scrub", pointerId: event.pointerId })) return false;
+    emit("scrubStart");
+    scrubAt(event);
+    return true;
 };
 
 // A contact ends wherever it is released. Should another element take the
@@ -309,6 +334,16 @@ useEventListener(
 const onHostPointerMove = (event: PointerEvent) => {
     const live = gesture.value;
     if (!live || live.pointerId !== event.pointerId) return;
+    if (live.kind === "finger") {
+        const dx = event.clientX - live.x;
+        const dy = event.clientY - live.y;
+        if (Math.hypot(dx, dy) < FINGER_SLOP) return;
+        gesture.value = null;
+        // across the band: the page's scroll, nothing here
+        if (Math.abs(dy) > Math.abs(dx)) return;
+        beginFingerScrub(event);
+        return;
+    }
     if (live.kind === "scrub") {
         scrubAt(event);
         return;
@@ -323,7 +358,24 @@ const onHostPointerUp = (event: PointerEvent) => {
     const live = gesture.value;
     if (live?.pointerId !== event.pointerId) return;
     gesture.value = null;
-    finish(live);
+    const cancelled = event.type !== "pointerup";
+    if (live.kind === "finger") {
+        // lifted where it landed: a tap, which seeks there
+        if (!cancelled) {
+            emit("scrubStart");
+            scrubAt(event);
+            emit("scrubEnd");
+        }
+        return;
+    }
+    finish(live, cancelled);
+};
+
+/** The host lost the pointer (it was taken away). A capture an inner node
+ *  loses is not the host's: a finger's press is held by the row it lands on
+ *  until its scrub takes the pointer onto the host. */
+const onHostLostCapture = (event: PointerEvent) => {
+    if (event.target === event.currentTarget) onHostPointerUp(event);
 };
 
 // ── THE ONE KEYBOARD MAP ──────────────────────────────────────────────────────
