@@ -437,15 +437,41 @@ function write(d: number): void {
 // repeat, this chart's own drag) is tracked 1:1, so the ball never trails the
 // hand. Placed by `transform: translate(<cqw>, <cqh>)` against the chart's
 // content box (`container-type: size`): compositor-only. Reduced motion: the
-// ball fades out where it stood and in where it lands, never a cut. ──────────
+// ball fades out where it stood and in where it lands, never a cut.
+// FIFTY-FOURTH (the motion law: nothing changes instantly) — a stream's FIRST
+// write is a jump of any size (a press on the chart's far end, a tap on a
+// slider's track), so it glides too: a press on the chart in PRESS_MS, a lone
+// write in GLIDE_MS. A stream write that lands while that glide runs takes
+// over its target in the glide's remaining time, so the ball reaches the hand
+// when the glide would have ended and is tracked 1:1 from there. ──────────────
 const GLIDE_MS = 260;
+const PRESS_MS = 160;
 const shown = ref(dampingFraction.value);
-const glide = new NumericAnimation<{ z: number }>([{ z: 0 }, { z: 1 }], {
-    duration: GLIDE_MS,
-    timingFunction: easeOutCubic,
-});
+let glide: NumericAnimation<{ z: number }> | null = null;
 let glideRun = 0;
+/** When the glide under way reaches its target (a stream retargets it). */
+let glideEndsAt = Number.NEGATIVE_INFINITY;
+function glideTo(to: number, ms: number): void {
+    glide?.stop();
+    const run = ++glideRun;
+    const from = shown.value;
+    glideEndsAt = performance.now() + ms;
+    glide = new NumericAnimation<{ z: number }>([{ z: 0 }, { z: 1 }], {
+        duration: ms,
+        timingFunction: easeOutCubic,
+    });
+    void glide.play(({ z }) => {
+        if (run === glideRun) shown.value = from + (to - from) * z;
+    });
+}
+function stopGlide(): void {
+    glide?.stop();
+    glideRun++;
+    glideEndsAt = Number.NEGATIVE_INFINITY;
+}
 let gestureStreaming = false;
+/** Set by this chart's press: its first write glides (PRESS_MS). */
+let pressing = false;
 let lastWriteAt = Number.NEGATIVE_INFINITY;
 /** Reduced motion: where the fading ball lands, while its fade-out runs. A
  *  write during the fade moves the landing, so the ball comes back once, at
@@ -453,18 +479,24 @@ let lastWriteAt = Number.NEGATIVE_INFINITY;
 let fadeTo: number | null = null;
 watch(dampingFraction, (to) => {
     const now = performance.now();
-    const stream = gestureStreaming || now - lastWriteAt < GLIDE_MS;
+    const press = pressing;
+    pressing = false;
+    const stream = !press && (gestureStreaming || now - lastWriteAt < GLIDE_MS);
     lastWriteAt = now;
-    glide.stop();
-    const run = ++glideRun;
     if (fadeTo !== null) {
         fadeTo = to;
         return;
     }
     if (stream) {
+        if (now < glideEndsAt) {
+            glideTo(to, glideEndsAt - now);
+            return;
+        }
+        stopGlide();
         shown.value = to;
         return;
     }
+    stopGlide();
     if (reducedMotion.value) {
         const marker = markerEl.value;
         if (!marker?.animate) {
@@ -485,12 +517,9 @@ watch(dampingFraction, (to) => {
             });
         return;
     }
-    const from = shown.value;
-    void glide.play(({ z }) => {
-        if (run === glideRun) shown.value = from + (to - from) * z;
-    });
+    glideTo(to, press ? PRESS_MS : GLIDE_MS);
 });
-onBeforeUnmount(() => glide.stop());
+onBeforeUnmount(() => stopGlide());
 
 const markerStyle = computed(() => ({
     transform: `translate(${(chartX(shown.value) * 100).toFixed(3)}cqw, ${(chartY(overshoot(shown.value)) * 100).toFixed(3)}cqh)`,
@@ -548,6 +577,7 @@ function onPointerDown(e: PointerEvent): void {
     activePointer = e.pointerId;
     fieldEl.value?.setPointerCapture?.(e.pointerId);
     gestureStreaming = true;
+    pressing = true;
     const d = hoverAt(e);
     if (d !== null) write(d);
     fieldEl.value?.focus({ preventScroll: true });
@@ -567,6 +597,7 @@ function onPointerRelease(e: PointerEvent): void {
     if (e.pointerId !== activePointer) return;
     activePointer = null;
     gestureStreaming = false;
+    pressing = false;
     if (e.pointerType === "touch") hoverZeta.value = null;
 }
 

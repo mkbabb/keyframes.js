@@ -300,11 +300,10 @@ describe("(11) UIA-KF-308 (re-seated FIFTY-FOURTH) — the chart previews its ho
     });
 });
 
-describe("(12) KFA-154 (re-seated FIFTY-FOURTH) — the chart's own drag is tracked 1:1 from its first write to its release", () => {
-    it("the ball stands at each write of the drag at once, through a stall; an isolated write glides", async () => {
+describe("(12) KFA-154 (re-seated FIFTY-FOURTH) — the press glides to the finger, then the drag is the hand's", () => {
+    it("a press glides the ball along the curve; a move during that glide takes over its target; then 1:1 through a stall; a lone write glides", async () => {
+        vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
         const wrapper = mount(SpringHeatmap, { props: { response: 0.5, dampingFraction: 0.86 }, attachTo: document.body });
-        let clock = 5000;
-        const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => clock);
         try {
             const el = wrapper.get('[role="slider"]').element as HTMLElement;
             vi.spyOn(el, "clientWidth", "get").mockReturnValue(260);
@@ -312,28 +311,61 @@ describe("(12) KFA-154 (re-seated FIFTY-FOURTH) — the chart's own drag is trac
             vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 260, height: 160 } as DOMRect);
             el.setPointerCapture = () => {};
             el.releasePointerCapture = () => {};
-            const at = (zeta: number) =>
-                `translate(${(((zeta - 0.2) / 1.3) * 100).toFixed(3)}cqw, ${((1 - overshoot(zeta) / 0.6) * 100).toFixed(3)}cqh)`;
-            const marker = () => wrapper.get(".spring-heatmap-marker").attributes("style") ?? "";
-            el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true, button: 0, pointerId: 1, clientX: 130, clientY: 30 }));
-            await wrapper.setProps({ dampingFraction: 0.85 });
+            const xOf = (zeta: number) => (zeta - 0.2) / 1.3;
+            const ball = () => {
+                const m = /translate\(([-\d.]+)cqw, ([-\d.]+)cqh\)/.exec(
+                    wrapper.get(".spring-heatmap-marker").attributes("style") ?? "",
+                );
+                return { x: Number(m![1]) / 100, y: Number(m![2]) / 100 };
+            };
+            const onCurve = () => {
+                const { x, y } = ball();
+                expect(y).toBeCloseTo(1 - overshoot(0.2 + x * 1.3) / 0.6, 2);
+            };
+            const frames = async (n: number) => {
+                for (let i = 0; i < n; i++) {
+                    vi.advanceTimersByTime(16);
+                    await nextTick();
+                    onCurve();
+                }
+            };
+
+            // The press at damping 0.45: the ball sets off from 0.86, it does not jump.
+            el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true, button: 0, pointerId: 1, clientX: 50, clientY: 30 }));
+            await wrapper.setProps({ dampingFraction: 0.45 });
             await nextTick();
-            expect(marker(), "the first write of the drag").toContain(at(0.85));
-            clock += 5000; // a stall mid-drag
+            expect(ball().x, "a press is not a jump").toBeCloseTo(xOf(0.86), 2);
+            await frames(3);
+            const mid = ball().x;
+            expect(mid).toBeLessThan(xOf(0.86) - 0.02);
+            expect(mid).toBeGreaterThan(xOf(0.45) + 0.02);
+
+            // A move while that glide runs: the glide takes the new target, no jump.
             el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 230, clientY: 30 }));
             await wrapper.setProps({ dampingFraction: 1.35 });
             await nextTick();
-            expect(marker(), "after a stall, still the same drag").toContain(at(1.35));
+            expect(ball().x, "retargeted from where it stood").toBeCloseTo(mid, 2);
+            await frames(12);
+            expect(ball().x, "it reaches the finger when the press's glide would have ended").toBeCloseTo(xOf(1.35), 3);
+
+            // From there the drag is the hand's, 1:1, through a stall.
+            vi.advanceTimersByTime(5000);
+            el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 130, clientY: 30 }));
+            await wrapper.setProps({ dampingFraction: 0.85 });
+            await nextTick();
+            expect(ball().x, "after a stall, still the hand's").toBeCloseTo(xOf(0.85), 3);
+
+            // Released, a lone write (a preset, a slider tap) glides.
             el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
-            clock += 5000;
-            // released, a lone write (a preset, a slider tap) glides: no jump
+            vi.advanceTimersByTime(5000);
             await wrapper.setProps({ dampingFraction: 0.45 });
             await nextTick();
-            expect(marker()).not.toContain(at(0.45));
-            expect(marker()).toContain(at(1.35));
+            expect(ball().x).toBeCloseTo(xOf(0.85), 2);
+            await frames(24);
+            expect(ball().x).toBeCloseTo(xOf(0.45), 3);
         } finally {
-            nowSpy.mockRestore();
             wrapper.unmount();
+            vi.useRealTimers();
         }
     });
 });
