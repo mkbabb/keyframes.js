@@ -460,7 +460,7 @@ describe("FIFTY-FOURTH (5a) — the chart mounts on two models, labels its axes 
         const wrapper = mountField(0.5, 0.86);
         try {
             const marker = wrapper.get(".spring-heatmap-marker").element as HTMLElement;
-            type Fake = { frames: Keyframe[]; fill?: string; live: boolean; done: () => void };
+            type Fake = { frames: Keyframe[]; fill: string | undefined; live: boolean; done: () => void };
             const made: Fake[] = [];
             marker.animate = ((frames: Keyframe[], opts: KeyframeAnimationOptions) => {
                 let done!: () => void;
