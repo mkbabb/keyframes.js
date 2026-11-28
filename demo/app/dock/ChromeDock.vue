@@ -335,6 +335,10 @@ watch(sceneSelectOpen, (open) => {
     emit("warmScene", props.homeScene.id);
     for (const scene of props.scenes) emit("warmScene", scene.id);
 });
+// The Home seat is a page change too, and its own intent: reaching for it
+// (a hover, the press itself, focus) loads Home's backdrop before the press
+// lands, so the swap waits on less (the perf study's kf-3).
+const warmHome = (): void => emit("warmScene", props.homeScene.id);
 
 // ── T.G9 — the Monaco keyframes-pane INTERACTION WARM, re-homed HERE ─────────
 // The interaction half of T.G9 used to hang off the in-panel pill strip's own
@@ -490,7 +494,7 @@ defineExpose({ openSceneList });
                         <template v-if="!isHome">
                             <Tooltip :disabled="!dockTip">
                                 <TooltipTrigger as-child>
-                                    <DockControl shape="icon" aria-label="Home" data-dock-home @click="emit('switchScene', homeScene.id)">
+                                    <DockControl shape="icon" aria-label="Home" data-dock-home @pointerenter="warmHome" @pointerdown="warmHome" @focus="warmHome" @click="emit('switchScene', homeScene.id)">
                                         <component :is="homeScene.icon" class="dock-glyph" aria-hidden="true" />
                                     </DockControl>
                                 </TooltipTrigger>
