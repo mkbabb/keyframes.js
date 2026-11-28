@@ -57,7 +57,10 @@ describe("OA-61 · KF-P1-01 — one seated eye toggle for the ball preview", () 
             .filter((p) => /h\(PlaybackRibbon|<PlaybackRibbon\b/.test(readFileSync(p, "utf8")))
             .map((p) => relative(ROOT, p));
         expect(mounts).toEqual(["demo/components/instrument/pane/RibbonBar.vue"]);
-        expect(read(mounts[0]!)).toMatch(/<PlaybackRibbon v-if="ribbon" v-bind="ribbon" \/>/);
+        // Bound off the seat's binding (`ribbon`), inside the bar's per-frame
+        // boundary (kf-2), so a playing frame re-renders the ribbon alone.
+        expect(read(mounts[0]!)).toMatch(/h\(PlaybackRibbon, ribbon\.value\)/);
+        expect(read(mounts[0]!)).toMatch(/<RibbonView v-if="hasRibbon" \/>/);
         const publishers = walk(DEMO).filter((p) => /"onUpdate:preview"/.test(readFileSync(p, "utf8")));
         expect(publishers.map((p) => relative(ROOT, p)).sort()).toEqual([
             "demo/components/instrument/pane/channel-controls/ChannelControls.vue",
