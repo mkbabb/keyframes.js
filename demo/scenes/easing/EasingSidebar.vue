@@ -344,16 +344,26 @@ watch(
         --picker-cap: max(6rem, calc(var(--sheet-room, 100dvh) - 7.125rem));
     }
 }
-/* FIFTY-FOURTH ("larger editor") — the desk section has no title row now, so
-   the chrome under the budget is 3.5rem less: 22rem, and 25rem where the
-   narrow pane wraps its rows. */
+/* FIFTY-FOURTH ("larger editor") — the desk section has no title row now,
+   and the budget is re-measured on the footed frame: the rows around the plot
+   (the controls row, duration, the ribbon) and the frame's insets take 283 to
+   300 px where the pane holds its rows on one line and 326 to 329 px where
+   the narrow pane wraps them, at 1024x700 to 1600x900. The old 22rem / 25rem
+   left 52 to 118 px of the frame empty under the ribbon while the curve stood
+   at 134 to 143 px on the 720 to 800 px laptops. The chrome is that measure
+   plus about 2rem of air (a ribbon row that grows, a wider Select): 20.5rem,
+   and 22.5rem where the narrow pane wraps. The row wraps under 355 px of pane
+   (measured 352 wraps, 359 holds, with the longest curve name picked), so the
+   wrapped budget is taken under 23rem, not 24rem: the 381 px pane at 1366
+   holds its rows on one line. Served: 1440x900 295 px (was 271), 1366x768
+   210 (138), 1280x800 174 (134), each with no scroll. */
 @media (min-width: 1024px) {
     .easing-sidebar {
-        --picker-cap: max(8rem, calc(var(--rail-block, 100dvh) - 22rem));
+        --picker-cap: max(8rem, calc(var(--rail-block, 100dvh) - 20.5rem));
     }
-    @container (inline-size < 24rem) {
+    @container (inline-size < 23rem) {
         .easing-sidebar > .panel-content {
-            --picker-cap: max(8rem, calc(var(--rail-block, 100dvh) - 25rem));
+            --picker-cap: max(8rem, calc(var(--rail-block, 100dvh) - 22.5rem));
         }
     }
     .easing-sidebar :deep([data-slot="easing-controls"] > button:has(> code)) {
