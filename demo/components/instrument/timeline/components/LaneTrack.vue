@@ -148,7 +148,7 @@ export const edgeOf = (position: number): LaneEdge =>
 
 <script setup lang="ts" generic="L extends LaneTrackLane">
 import { computed, shallowRef, useTemplateRef } from "vue";
-import { useElementSize } from "@vueuse/core";
+import { useElementSize, useEventListener } from "@vueuse/core";
 import { clamp } from "@mkbabb/value.js/math";
 
 defineOptions({ inheritAttrs: false });
@@ -284,9 +284,27 @@ const scrubAt = (event: PointerEvent) => emit("scrub", valueAt(event) ?? props.v
 const onHostPointerDown = (event: PointerEvent) => {
     if (!admitPress(event)) return;
     if (!beginGesture(event, { kind: "scrub", pointerId: event.pointerId })) return;
+    // The track owns the press it begins: a sheet around it (the phone's
+    // controls sheet drags its detents from any plain content) never takes the
+    // pointer off the scrub, so a finger scrubs as a mouse does.
+    event.stopPropagation();
     emit("scrubStart");
     scrubAt(event);
 };
+
+// A contact ends wherever it is released. Should another element take the
+// pointer, the track still forgets it: a contact it never hears the end of
+// would make every later press read as a second finger (a pinch) and be
+// declined.
+useEventListener(
+    window,
+    ["pointerup", "pointercancel"],
+    (event: PointerEvent) => {
+        activePointers.delete(event.pointerId);
+        if (activePointers.size === 0) gestureSuppressed = false;
+    },
+    { capture: true, passive: true },
+);
 
 const onHostPointerMove = (event: PointerEvent) => {
     const live = gesture.value;

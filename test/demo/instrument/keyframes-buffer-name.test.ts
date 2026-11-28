@@ -57,9 +57,12 @@ vi.mock("@composables/copyWithToast", () => ({
 const { warmKfEngine } = await import("@kf-engine");
 await warmKfEngine();
 
-const { importCSSToTimeline, buildAnimationFromTimeline } = await import(
-    "@components/instrument/timeline/utils/timelineEngine"
-);
+const { loadAnimationEngine } = await import("@mkbabb/keyframes.js");
+/** A real animation, compiled from its CSS by the engine (the editor's compile). */
+const compileCSS = async (css: string, duration: number, target: HTMLElement) => {
+    const { CSSKeyframesAnimation } = await loadAnimationEngine();
+    return new CSSKeyframesAnimation({ duration } as never, target).fromString(css);
+};
 const KeyframesStringControls = (
     await import("@components/instrument/keyframes/KeyframesStringControls.vue")
 ).default;
@@ -72,13 +75,10 @@ const HEAVY = { timeout: 30_000 };
 const buildFixture = async () => {
     const target = document.createElement("div");
     document.body.appendChild(target);
-    const keyframes = await importCSSToTimeline(
+    const animation = await compileCSS(
         "@keyframes Rotations { from { opacity: 0; } to { opacity: 1; } }",
-    );
-    const animation = await buildAnimationFromTimeline(
-        { keyframes, captureProperties: [], animationName: "Rotations" },
-        { duration: 1_000 },
-        [target],
+        1_000,
+        target,
     );
     animation.name = "Rotations";
     animation.superKey = "cube";

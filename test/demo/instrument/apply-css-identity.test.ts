@@ -103,9 +103,12 @@ await warmKfEngine();
 
 const { cssIdent } = kfEngine();
 const { createAnimationUUId } = await import("@state");
-const { importCSSToTimeline, buildAnimationFromTimeline } = await import(
-    "@components/instrument/timeline/utils/timelineEngine"
-);
+const { loadAnimationEngine } = await import("@mkbabb/keyframes.js");
+/** A real animation, compiled from its CSS by the engine (the editor's compile). */
+const compileCSS = async (css: string, duration: number, target: HTMLElement) => {
+    const { CSSKeyframesAnimation } = await loadAnimationEngine();
+    return new CSSKeyframesAnimation({ duration } as never, target).fromString(css);
+};
 const KeyframesStringControls = (
     await import("@components/instrument/keyframes/KeyframesStringControls.vue")
 ).default;
@@ -131,11 +134,10 @@ const CSS_SOURCE = `
 const buildFixture = async (name: string, superKey: string) => {
     const target = document.createElement("div");
     document.body.appendChild(target);
-    const keyframes = await importCSSToTimeline(CSS_SOURCE);
-    const animation = await buildAnimationFromTimeline(
-        { keyframes, captureProperties: [], animationName: "applied" },
-        { duration: 1_000 },
-        [target],
+    const animation = await compileCSS(
+        CSS_SOURCE,
+        1_000,
+        target,
     );
     animation.name = name;
     animation.superKey = superKey;
@@ -296,7 +298,6 @@ describe("G-KFW12-5 — APPLY: one name, one lifetime", () => {
         const storedControls = reactive<StoredAnimationGroupControlOptions>({
             selectedControl: "keyframes",
             selectedAnimation: "",
-            isTimelineExpanded: false,
             isControlsPanelOpen: true,
         });
         // The selected channel's commands over this seat, as ChannelControls

@@ -4,8 +4,9 @@
  *
  * The banked defect: the one Timeline pane hosted two independent timeline
  * stacks, each with its own scrub, playhead, ruler and gesture code —
- * KeyframeTimeline → TimelineTrack (a rail slider, a tick ruler, a whole-pixel
- * playhead, the KF.W7 G2 pointer policy) and SequenceTimeline → SequenceLanes (a
+ * KeyframeTimeline (a rail slider, a tick ruler, a whole-pixel playhead, the
+ * KF.W7 G2 pointer policy; the channel's own stops since FIFTY-FOURTH C) and
+ * SequenceTimeline → SequenceLanes (a
  * hand-rolled master scrub, a playhead line, NO ruler, a second drag composable
  * with its own policy).
  *
@@ -20,21 +21,15 @@
  * ADOPT-AT-LANDING and not asserted here.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, reactive } from "vue";
+import { defineComponent, h, markRaw, nextTick, reactive } from "vue";
 import { mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
-import TimelineTrack from "../../../demo/components/instrument/timeline/components/TimelineTrack.vue";
 import SequenceLanes from "../../../demo/components/instrument/timeline/components/SequenceLanes.vue";
 import type { SequenceTimelineSource } from "../../../demo/composables/scene-facility/sequenceTimeline";
-import type { TimelineKeyframe } from "../../../demo/components/instrument/timeline/timelineTypes";
-import { percentSelector } from "../../../demo/utils/keyframeSelector";
 
-const kf = (id: string, percent: number): TimelineKeyframe => ({
-    id,
-    selector: percentSelector(percent),
-    percent,
-    vars: { opacity: "1" },
-});
+const { warmKfEngine, kfEngine } = await import("@kf-engine");
+await warmKfEngine();
+const KeyframeTimeline = (await import("../../../demo/components/instrument/timeline/KeyframeTimeline.vue")).default;
 
 const mounts: Array<{ unmount: () => void }> = [];
 afterEach(() => {
@@ -42,23 +37,32 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
+/** The keyframe rail on a real channel (0 % and 100 %), its clock at 40 %. */
 const mountTrack = () => {
     const onScrub = vi.fn();
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const { CSSKeyframesAnimation } = kfEngine();
+    const animation = markRaw(
+        new CSSKeyframesAnimation({ duration: 1000 } as never, target).fromString(
+            "@keyframes lane { from { opacity: 0; } to { opacity: 1; } }",
+        ),
+    );
+    animation.t = 400;
     const w = mount(
         defineComponent(() => () =>
             h(TooltipProvider, null, () =>
-                h(TimelineTrack, {
-                    sortedKeyframes: [kf("a", 0), kf("b", 100)],
-                    scrubT: 0.4,
-                    selectedKeyframeId: null,
-                    "onUpdate:scrubT": onScrub,
+                h(KeyframeTimeline, {
+                    animation,
+                    playing: false,
+                    onSeek: (t: number) => onScrub(t / 1000),
                 }),
             ),
         ),
         { attachTo: document.body },
     );
     mounts.push(w);
-    return { w, onScrub };
+    return { w, onScrub, animation };
 };
 
 const SPAN = 900;
@@ -133,6 +137,56 @@ describe("(1) both timeline stacks render the one LaneTrack", () => {
 });
 
 describe("(2) one pointer policy", () => {
+    it("the track's own press never reaches an enclosing sheet (a finger scrubs as a mouse does)", async () => {
+        const { w } = mountTrack();
+        await nextTick();
+        const { host } = layOut(w.element as HTMLElement);
+        const sheet = vi.fn();
+        document.body.addEventListener("pointerdown", sheet);
+        try {
+            host!.dispatchEvent(new PointerEvent("pointerdown", { clientX: 200, pointerId: 5, bubbles: true, isPrimary: true, button: 0 }));
+            expect(sheet, "the sheet never sees the scrub's press").not.toHaveBeenCalled();
+            expect(host!.hasPointerCapture(5), "the track keeps the pointer").toBe(true);
+        } finally {
+            document.body.removeEventListener("pointerdown", sheet);
+            host!.dispatchEvent(new PointerEvent("pointerup", { clientX: 200, pointerId: 5, bubbles: true }));
+        }
+    });
+
+    it("a contact released where the track cannot hear it does not wedge the track", async () => {
+        const { w, onScrub, animation } = mountTrack();
+        await nextTick();
+        const { host } = layOut(w.element as HTMLElement);
+        // a press whose pointer another element takes: its release lands elsewhere
+        host!.dispatchEvent(new PointerEvent("pointerdown", { clientX: 200, pointerId: 7, bubbles: true, isPrimary: true, button: 0 }));
+        host!.releasePointerCapture(7);
+        document.body.dispatchEvent(new PointerEvent("pointerup", { clientX: 200, pointerId: 7, bubbles: true }));
+        // the next press is one finger, not a pinch: a stop drag begins and moves
+        const stop = w.findAll<HTMLElement>(".timeline-stop")[1]!.element;
+        stop.dispatchEvent(new PointerEvent("pointerdown", { clientX: 500, pointerId: 8, bubbles: true, isPrimary: true, button: 0 }));
+        host!.dispatchEvent(new PointerEvent("pointermove", { clientX: 340, pointerId: 8, bubbles: true }));
+        host!.dispatchEvent(new PointerEvent("pointerup", { clientX: 340, pointerId: 8, bubbles: true }));
+        await nextTick();
+        expect(animation.templateFrames.map((f) => (f.start as { value: number }).value)).toEqual([0, 0.6]);
+        expect(onScrub).toHaveBeenCalled();
+    });
+
+    it("a second contact ends a live stop drag on the keyframe rail", async () => {
+        const { w, animation } = mountTrack();
+        await nextTick();
+        const { host } = layOut(w.element as HTMLElement);
+        const stop = w.findAll<HTMLElement>(".timeline-stop")[1]!.element;
+        const at = (p: number) => 100 + (p / 100) * 400;
+        stop.dispatchEvent(new PointerEvent("pointerdown", { clientX: at(100), pointerId: 1, bubbles: true, isPrimary: true, button: 0 }));
+        stop.dispatchEvent(new PointerEvent("pointerdown", { clientX: at(90), pointerId: 2, bubbles: true, isPrimary: false, button: 0 }));
+        host!.dispatchEvent(new PointerEvent("pointermove", { clientX: at(60), pointerId: 1, bubbles: true }));
+        await nextTick();
+        expect(
+            animation.templateFrames.map((f) => (f.start as { value: number }).value),
+            "the pinch ended the drag: the stop did not move",
+        ).toEqual([0, 1]);
+    });
+
     it("a second contact ends a live re-time drag in the sequence mode", async () => {
         const { w, ats } = mountLanes();
         const { host } = layOut(w.element as HTMLElement);

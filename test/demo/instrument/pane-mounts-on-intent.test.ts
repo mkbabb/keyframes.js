@@ -121,7 +121,6 @@ async function mountPhone(w = 390, ht = 844) {
         selectedAnimation: "a",
         selectedControl: "controls",
         isControlsPanelOpen: false,
-        isTimelineExpanded: false,
     });
     const el = document.createElement("div");
     document.body.appendChild(el);

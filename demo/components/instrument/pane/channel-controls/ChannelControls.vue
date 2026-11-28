@@ -204,7 +204,6 @@ const loadKeyframeTimeline = (): void => {
         KeyframeTimeline.value = markRaw(m.default);
     });
 };
-import { loadAnimationEngine } from "@mkbabb/keyframes.js";
 import ChannelOptions from "./ChannelOptions.vue";
 import { getChannelControlsState, getStoredAnimationGroupControlOptions, getStoredAnimationOptions } from "@state";
 
@@ -293,28 +292,7 @@ const keyframesControlsRef = useTemplateRef<InstanceType<typeof KeyframesStringC
 // The mounted timeline, docked or unfolded (one render, one place at a time).
 const timelineRef = shallowRef<InstanceType<typeof KeyframeTimelineComponent> | null>(null);
 
-// The channel's own @keyframes, handed to the Timeline so it opens holding
-// them (K8, value.js §0hz.canon). The Keyframes surface's buffer is the source
-// when it has been projected; before that (a fresh visit straight to the
-// Timeline) the animation is emitted here, so the Timeline never claims "no
-// keyframes" over a scene running its keyframes. Null on a draft the engine
-// does not hold.
 const channelState = getChannelControlsState(animation);
-const emittedCss = shallowRef("");
-const sceneKeyframes = computed(() => {
-    if (channelState.parseState !== "parsed") return null;
-    const css = channelState.keyframesText || emittedCss.value;
-    if (!css) return null;
-    return {
-        css,
-        count: animation.templateFrames.length,
-        // X-DS r6 pass 9 (KF-C9-09) — where those stops sit (percent
-        // selectors only), so the empty track can draw them as ghosts.
-        stops: animation.templateFrames.flatMap((frame) =>
-            frame.start.kind === "percent" ? [frame.start.value * 100] : [],
-        ),
-    };
-});
 
 // X-DS r6 pass 5 (KF-C5-01) → r6 pass 6 (KF-C6-01) — ONE SURFACE PER RAIL
 // POSITION, at every width. The timeline is the Timeline surface's body,
@@ -325,16 +303,6 @@ const sceneKeyframes = computed(() => {
 // sheet under it titleless and empty on the Timeline surface.
 const timelineShown = computed(
     () => Boolean(active) && storedControls.selectedControl === "timeline",
-);
-watch(
-    timelineShown,
-    async (shown) => {
-        if (!shown || channelState.keyframesText || emittedCss.value) return;
-        if (animation.templateFrames.length === 0) return;
-        const { CSSKeyframesToString, cssIdent, getAnimationId } = await loadAnimationEngine();
-        emittedCss.value = await CSSKeyframesToString(animation, cssIdent(getAnimationId(animation)));
-    },
-    { immediate: true },
 );
 const renderTimeline = (): VNode | null => {
     const Timeline = KeyframeTimeline.value;
@@ -352,16 +320,17 @@ const renderTimeline = (): VNode | null => {
             // foot (KF-C10-10), with the left-over block under the transport.
             class: "animate-in fade-in slide-in-from-right-2 duration-fast",
         },
+        // FIFTY-FOURTH C — the timeline is the channel: it is handed the
+        // channel itself, and its seek is the transport's (scrub start, seek,
+        // scrub end), so a press on its track moves the scene's own element.
         h(Timeline, {
             ref: timelineRef,
-            targets: animation.targets,
-            animationOptions: animation.options,
-            clock: animation,
-            scene: sceneKeyframes.value,
-            expanded: storedControls.isTimelineExpanded,
-            onToggleExpand: () => {
-                storedControls.isTimelineExpanded = !storedControls.isTimelineExpanded;
-            },
+            animation,
+            playing: isPlayingProp ?? false,
+            onScrubStart: () => emit("scrubStart"),
+            onSeek: (t: number) => emit("sliderUpdate", { t, animation }),
+            onScrubEnd: () => emit("scrubEnd"),
+            onKeyframesUpdate: (v: { animation: KeyframesAnimation<any> }) => emit("keyframesUpdate", v),
         }),
     );
 };

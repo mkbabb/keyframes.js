@@ -225,7 +225,6 @@ describe("useSceneUrlState: the controls at a cold load", () => {
         const controls = reactive({
             selectedControl: "controls",
             selectedAnimation: "Rotations",
-            isTimelineExpanded: false,
             isControlsPanelOpen: true,
             ballPreview: "shown",
             keyframeControls: { selectedKeyframesControl: "keyframes", dialogOpen: false, keyframes: "", addKeyframes: "" },
@@ -298,7 +297,6 @@ describe("useSceneUrlState: a surface named beside its channel", () => {
             const controls = reactive({
                 selectedControl: "controls",
                 selectedAnimation: "Rotations",
-                isTimelineExpanded: false,
                 isControlsPanelOpen: true,
                 ballPreview: "shown",
                 keyframeControls: { selectedKeyframesControl: "keyframes", dialogOpen: false, keyframes: "", addKeyframes: "" },

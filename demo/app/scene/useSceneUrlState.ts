@@ -100,16 +100,6 @@ export function useSceneUrlState(opts: {
             history: "replace",
         } satisfies UrlKey<boolean>,
         {
-            key: "tl",
-            get: () => controls().isTimelineExpanded === true,
-            set: (v: boolean) => {
-                controls().isTimelineExpanded = v;
-            },
-            fallback: () => false,
-            ...flag,
-            history: "replace",
-        } satisfies UrlKey<boolean>,
-        {
             key: "play",
             // The play INTENT (the scene's snapshot), not the status: a hidden
             // tab suspends the loop without the user pausing anything.
