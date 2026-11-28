@@ -23,6 +23,15 @@
  *        cube at 1440 (the controls pane's host arrived inside the glide)
  *        and a first visit of Home from the cube at 1440 and 390 (Home's
  *        wash came up inside it).
+ *   K-1, painted through a long frame. The glide as the screen shows it: a
+ *        task of 200 ms is run on the page's main thread inside the glide
+ *        (as the controls pane's host and Home's wash once were, and as any
+ *        slow phone makes of the site's work), and every frame the browser
+ *        paints meanwhile is read from its screencast. The plate goes on
+ *        gliding through the task: no painted frame moves it more than two
+ *        fifths of its travel, and it is painted at three widths or more
+ *        while the task runs. A glide the main thread animates (the group's
+ *        width, a clip-path) stands still through the task and then lands.
  *   K-5. Under reduced motion a page change is a fade, never a cut: the new
  *        page's image fades in over the old one, its opacity rising in steps
  *        of two fifths or less over five frames or more.
@@ -35,6 +44,7 @@ import { test, expect, chromium } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
 import { serveDist } from "../../scripts/lib/demo-driver.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -101,10 +111,18 @@ const PAINTED = () => {
             const o = (k) => Number(getComputedStyle(root, `::view-transition-${k}(${name})`).opacity);
             const pair = getComputedStyle(root, `::view-transition-image-pair(${name})`);
             const sides = pair.clipPath && pair.clipPath !== "none" ? cut(pair.clipPath, w) : 0;
+            // A dock cut by two nested clips that move (the group's, the
+            // image-pair's): the window they leave is the group's width less
+            // the pair's move.
+            const moved = pair.translate && pair.translate !== "none" ? Math.abs(parseFloat(pair.translate)) || 0 : 0;
             // An opening or folding dock's glide starts at the width the swap
-            // read it at.
-            const at = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-from-${name}`));
-            return { w: w - 2 * sides, group: 1, old: o("old"), new: o("new"), ...(Number.isFinite(at) ? { at } : {}) };
+            // read it at: the window at the glide's start.
+            const span = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-span-${name}`));
+            const p0 = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-p0-${name}`));
+            const from = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-from-${name}`));
+            const at = Number.isFinite(span) && Number.isFinite(p0) ? span - Math.abs(p0) : from;
+            const live = root.dataset.dockOpens?.split(" ").includes(name) || root.dataset.dockFolds?.split(" ").includes(name);
+            return { w: w - 2 * sides - moved, group: 1, old: o("old"), new: o("new"), ...(live && Number.isFinite(at) ? { at } : {}) };
         }
         const live = document.querySelector(sel);
         return live ? { w: live.getBoundingClientRect().width, group: 0 } : null;
@@ -383,6 +401,114 @@ test.describe("frame by frame", () => {
             }
         });
     }
+});
+
+/** A task of `ms` on the page's main thread, run in the second frame of the
+ *  next View Transition's animations (inside the docks' glide). */
+const LONG_TASK_IN_GLIDE = (ms) => {
+    window.__armLongTask = () => {
+        let seen = 0;
+        const look = () => {
+            const running =
+                document.documentElement.matches(":active-view-transition") &&
+                document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition"));
+            if (running && ++seen === 2) {
+                const t0 = performance.now();
+                while (performance.now() - t0 < ms) {
+                    // the site's own work, as a long frame makes it
+                }
+                window.__longTask = { start: t0, end: performance.now() };
+                return;
+            }
+            requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+    };
+};
+
+/** The top dock's plate drawn as ink while a swap runs (its image black), so
+ *  a painted frame shows the plate's extent; the live dock before and after
+ *  the swap is drawn as it is. */
+const INK_THE_PLATE = `
+    ::view-transition-image-pair(chrome-dock) { filter: brightness(0); }
+`;
+
+/** The longest run of dark pixels (luma under 110) on row `y` of a PNG frame
+ *  that crosses column `x`: the inked plate's painted extent, in px. */
+function inkRun(png, x, y) {
+    const dark = (i) => {
+        const o = (png.width * y + i) * 4;
+        return 0.2126 * png.data[o] + 0.7152 * png.data[o + 1] + 0.0722 * png.data[o + 2] < 110;
+    };
+    if (!dark(x)) return 0;
+    let a = x;
+    let b = x;
+    while (a > 0 && dark(a - 1)) a--;
+    while (b < png.width - 1 && dark(b + 1)) b++;
+    return b - a + 1;
+}
+
+test.describe("painted, through a long frame", () => {
+    let gpu = null;
+    test.beforeAll(async () => {
+        gpu = await chromium.launch({ args: GPU });
+    });
+    test.afterAll(async () => {
+        await gpu?.close();
+    });
+
+    test("K-1. 1440: Home to the cube, the dock open: the plate glides on through a 200 ms task", async () => {
+        const context = await gpu.newContext(CELLS["1440"]);
+        try {
+            await context.addInitScript(LONG_TASK_IN_GLIDE, 200);
+            const page = await context.newPage();
+            await page.goto(at("/"));
+            await page.waitForSelector("[data-dock-theme]", { state: "attached", timeout: 20_000 });
+            await page.waitForTimeout(2500);
+            await openDock(page, false);
+            await page.addStyleTag({ content: INK_THE_PLATE });
+            const dock = await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox();
+            const from = dock.width;
+            // Each painted frame comes back as a PNG at the viewport's size.
+            const scale = 1;
+            const cdp = await context.newCDPSession(page);
+            const frames = [];
+            cdp.on("Page.screencastFrame", (f) => {
+                frames.push({ at: f.metadata.timestamp * 1000, data: f.data });
+                cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+            });
+            await cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: 1440 * scale, maxHeight: 900 * scale });
+            await page.waitForTimeout(300);
+            await page.evaluate(() => window.__armLongTask());
+            await page.evaluate(() => (location.hash = "#/cube"));
+            await page.waitForFunction(() => location.hash.startsWith("#/cube"), null, { timeout: 20_000 });
+            await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"), null, { timeout: 20_000 });
+            await page.waitForTimeout(300);
+            await cdp.send("Page.stopScreencast");
+            const task = await page.evaluate(() => window.__longTask && { start: window.__longTask.start + performance.timeOrigin, end: window.__longTask.end + performance.timeOrigin });
+            const to = (await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox()).width;
+            expect(task, "the task ran inside the glide").toBeTruthy();
+            expect(Math.abs(to - from), "the dock's width changes").toBeGreaterThan(40);
+            // The inked plate's width in each painted frame of the swap, read
+            // 6 px under its top edge: above its seats (the capsule's round
+            // ends take the same few px off every frame there).
+            const x = Math.round((dock.x + dock.width / 2) * scale);
+            const y = Math.round((dock.y + 6) * scale);
+            const painted = frames
+                .map((f) => ({ at: f.at, w: inkRun(PNG.sync.read(Buffer.from(f.data, "base64")), x, y) / scale }))
+                .filter((f) => f.w > 20);
+            const trace = painted.map((f) => `${Math.round(f.at - task.start)}:${f.w.toFixed(0)}`).join(" ");
+            const travel = Math.abs(to - from);
+            expect(painted.length, `frames painted while the swap ran: ${trace}`).toBeGreaterThanOrEqual(5);
+            const steps = painted.slice(1).map((f, i) => Math.abs(f.w - painted[i].w));
+            expect(Math.max(...steps) / travel, `the largest painted step, of ${travel.toFixed(0)} px travel: ${trace}`).toBeLessThanOrEqual(0.4);
+            const during = painted.filter((f) => f.at > task.start + 16 && f.at < task.end);
+            const widths = new Set(during.map((f) => Math.round(f.w / 4)));
+            expect(widths.size, `widths painted while the task ran: ${trace}`).toBeGreaterThanOrEqual(3);
+        } finally {
+            await context.close();
+        }
+    });
 });
 
 test.describe("under reduced motion, 390", () => {

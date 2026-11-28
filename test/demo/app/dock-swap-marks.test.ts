@@ -13,13 +13,18 @@
  *     before: marked as opening, its capsule widened the old, open dock for
  *     the whole clock and the folded circle stood in its place between two
  *     frames (Play with the dock open, 390).
+ *   - A dock that grows, shrinks, opens or folds glides: two nested clips cut
+ *     its plate to a capsule whose width goes from the width painted before
+ *     the hold to the width after it, centred on the dock, by translations
+ *     alone (the compositor runs them through a long frame), while the
+ *     plate's image stands still.
  *   - The marks go when the swap ends.
  *
  * jsdom has no layout: each dock's box is stubbed (its painted rect and its
  * layout height), as the browser would read them.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { clearDockSwap, dockWidths, markDockSwap } from "../../../demo/app/dock/dockSwap";
+import { clearDockSwap, dockWidths, glideGeometry, markDockSwap } from "../../../demo/app/dock/dockSwap";
 
 /** A dock as the components render it: its swap group, glass's dock, its active layer of seats. */
 function dock(name: string): { group: HTMLElement; glass: HTMLElement; layer: HTMLElement } {
@@ -43,10 +48,26 @@ function seat(layer: HTMLElement, label: string, words = ""): HTMLElement {
     return b;
 }
 
-/** Stub the painted box and the layout height a browser would read. */
-function box(el: HTMLElement, width: number, height: number): void {
-    el.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON() {} }) as DOMRect;
+/** Stub the painted box (centred on `centre` across) and the layout height a browser would read. */
+function box(el: HTMLElement, width: number, height: number, centre = 720): void {
+    const left = centre - width / 2;
+    el.getBoundingClientRect = () => ({ x: left, y: 0, left, top: 0, right: left + width, bottom: height, width, height, toJSON() {} }) as DOMRect;
     Object.defineProperty(el, "offsetHeight", { configurable: true, get: () => height });
+}
+
+/** A gliding dock's geometry as the marks wrote it (px numbers). */
+function written(name: string): Record<string, number> {
+    const root = document.documentElement;
+    const out: Record<string, number> = {};
+    for (const key of ["span", "plate", "g0", "g1", "p0", "p1", "i0", "i1"]) out[key] = parseFloat(root.style.getPropertyValue(`--kf-dock-${key}-${name}`));
+    return out;
+}
+
+/** The window the two clips leave at either end of the glide: its width and its centre across, for a group laid at `boxLeft`. */
+function windowAt(g: Record<string, number>, end: 0 | 1, boxLeft: number): { width: number; centre: number } {
+    const left = boxLeft + g[`g${end}`];
+    const width = g.span - Math.abs(g[`p${end}`]);
+    return { width, centre: left + width / 2 };
 }
 
 afterEach(() => {
@@ -76,40 +97,104 @@ describe("the dock-swap marks", () => {
     });
 
     it("folds a dock folded after the update to the circle its height across, though glass keeps its box open", () => {
-        const { glass, layer } = dock("chrome-dock");
+        const { group, glass, layer } = dock("chrome-dock");
         seat(layer, "Scene", "Home");
         // Glass's fold began at the press: folded and morphing at the first
         // reading, still painted at the open dock's width.
         glass.classList.add("collapsed");
         glass.setAttribute("data-morphing", "");
-        box(glass, 243, 60);
+        box(glass, 243, 60, 195);
+        box(group, 243, 66, 195);
         const before = dockWidths();
         // After the update glass's morph runs on in a box laid out for the
         // cube's seats, wider than the dock was painted.
-        box(glass, 383, 60);
+        box(glass, 383, 60, 195);
+        box(group, 383, 66, 195);
         markDockSwap(before);
         const root = document.documentElement;
         expect(root.dataset.dockFolds).toBe("chrome-dock");
         expect(root.dataset.dockOpens).toBeUndefined();
-        expect(root.style.getPropertyValue("--kf-dock-from-chrome-dock")).toBe("243px");
-        expect(root.style.getPropertyValue("--kf-dock-to-chrome-dock")).toBe("60px");
+        expect(root.dataset.dockGlides).toBe("chrome-dock");
+        const g = written("chrome-dock");
+        // From the open dock as it was painted to the circle, on the dock's centre.
+        expect(windowAt(g, 0, 195 - 383 / 2)).toEqual({ width: 243, centre: 195 });
+        expect(windowAt(g, 1, 195 - 383 / 2)).toEqual({ width: 60, centre: 195 });
+        expect(g.plate).toBe(60);
         clearDockSwap();
-        expect(root.style.getPropertyValue("--kf-dock-to-chrome-dock")).toBe("");
+        expect(root.style.getPropertyValue("--kf-dock-span-chrome-dock")).toBe("");
+        expect(root.dataset.dockGlides).toBeUndefined();
     });
 
     it("opens a dock glass unfolds as the page changes, from the width it was painted at", () => {
-        const { glass } = dock("transport-dock");
+        const { group, glass } = dock("transport-dock");
         glass.classList.add("collapsed");
-        box(glass, 60, 60);
+        box(glass, 60, 60, 422);
+        box(group, 60, 60, 422);
         const before = dockWidths();
         glass.classList.remove("collapsed");
         glass.setAttribute("data-morphing", "");
-        box(glass, 275, 60);
+        // Glass's morph has begun: painted between the circle and the bar, in the bar's box.
+        box(glass, 120, 60, 422);
+        box(group, 275, 60, 422);
         markDockSwap(before);
         const root = document.documentElement;
         expect(root.dataset.dockOpens).toBe("transport-dock");
         expect(root.dataset.dockFolds).toBeUndefined();
-        expect(root.style.getPropertyValue("--kf-dock-from-transport-dock")).toBe("60px");
-        expect(root.style.getPropertyValue("--kf-dock-to-transport-dock")).toBe("");
+        const g = written("transport-dock");
+        expect(windowAt(g, 0, 422 - 275 / 2)).toEqual({ width: 60, centre: 422 });
+        expect(windowAt(g, 1, 422 - 275 / 2)).toEqual({ width: 275, centre: 422 });
+    });
+
+    it("glides a dock that grows from where it stood, and leaves one whose width holds", () => {
+        const top = dock("chrome-dock");
+        const bottom = dock("transport-dock");
+        box(top.glass, 317, 56, 720);
+        box(top.group, 317, 62.9, 720);
+        box(bottom.glass, 56, 56, 720);
+        box(bottom.group, 56, 62.9, 720);
+        const before = dockWidths();
+        box(top.glass, 445, 56, 720);
+        box(top.group, 445, 62.9, 720);
+        markDockSwap(before);
+        const root = document.documentElement;
+        expect(root.dataset.dockGrows).toBe("chrome-dock");
+        expect(root.dataset.dockGlides).toBe("chrome-dock");
+        const g = written("chrome-dock");
+        expect(windowAt(g, 0, 720 - 445 / 2)).toEqual({ width: 317, centre: 720 });
+        expect(windowAt(g, 1, 720 - 445 / 2)).toEqual({ width: 445, centre: 720 });
+        expect(g.plate).toBe(56);
+        expect(root.style.getPropertyValue("--kf-dock-span-transport-dock")).toBe("");
+    });
+});
+
+describe("the glide's geometry", () => {
+    it("cuts a capsule from c0 to c1 on the dock's centre, the image standing still", () => {
+        for (const [c0, c1, dx, box] of [
+            [317, 445, 0, 445],
+            [445, 317, 0, 317],
+            [60, 275, 0, 275],
+            [243, 60, 0, 383],
+            [56, 329, 12, 329],
+        ]) {
+            const g = glideGeometry(c0, c1, dx, box);
+            // The window at any point of the glide, c(t) = c0 + (c1 - c0) e for an eased e:
+            // every translation is linear in e, so the three layers stay in step.
+            for (const e of [0, 0.25, 0.5, 0.75, 1, 1.05]) {
+                const lerp = (a: number, b: number) => a + (b - a) * e;
+                const gx = lerp(g.g0, g.g1);
+                const px = lerp(g.p0, g.p1);
+                const ix = lerp(g.i0, g.i1);
+                const c = lerp(c0, c1);
+                // The group's clip is [gx, gx + span]; the pair's is that moved by px.
+                const left = Math.max(gx, gx + px);
+                const right = Math.min(gx + g.span, gx + px + g.span);
+                expect(right - left).toBeCloseTo(c, 6);
+                // Centred on the box's centre, less the dock's own move.
+                expect((left + right) / 2).toBeCloseTo(box / 2 + lerp(dx, 0), 6);
+                // The plate's image, centred in the group, then moved by the three:
+                // it stands still but for the dock's own move.
+                expect(gx + px + g.span / 2 + ix).toBeCloseTo(box / 2 + lerp(dx, 0), 6);
+            }
+        }
     });
 });
