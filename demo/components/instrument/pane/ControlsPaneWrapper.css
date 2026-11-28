@@ -363,9 +363,12 @@
 
 /* FIFTY-FOURTH I — a pane mounted inside a page change stands unseen until its
    host arrives after the swap, then fades in whole (ControlsPaneWrapper,
-   `hostShown`). Opacity only: the stage is laid out for it from the start. */
+   `awaiting`). Laid out from the start, so nothing moves. Visibility, not
+   opacity: the open pane's own opacity transition would otherwise run over
+   the arrival's fade (a transition outranks an animation), and an unseen pane
+   takes no press or focus. */
 .controls-pane--awaiting {
-    opacity: 0;
+    visibility: hidden;
 }
 
 /* The upright phone sheet's first row: Reset and, with two or more channels,

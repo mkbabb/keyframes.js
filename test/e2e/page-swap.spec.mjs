@@ -17,6 +17,15 @@
  *          never drawn (its two images at two rolls cross-faded: two dice).
  *   P-2. The same the other way (Home to the cube): Home's start screen leaves
  *        by a fade over three frames or more.
+ *   P-3. 844 x 390, the cube to Home: the side sheet (glass's frosted plate)
+ *        leaves by a fade, and its frost leaves with it: the platform carries
+ *        a captured element's backdrop-filter on its group, at full strength
+ *        for the whole swap, so the faded sheet's frost stood on as a plate of
+ *        blurred page with no sheet in it until the swap ended.
+ *   P-4. 1440, Home to the cube: the pane arrives whole. No frame shows the
+ *        pane without its controls (its frame came in with the page and stood
+ *        empty until the controls mounted after the swap), and it fades in
+ *        over three frames or more.
  *
  * Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -68,6 +77,21 @@ const FRAMES = () => {
         if (!(group > 0)) return null;
         return Number(getComputedStyle(root, `::view-transition-${which}(${name})`).opacity);
     };
+    const frost = (root, name) => {
+        const group = getComputedStyle(root, `::view-transition-group(${name})`);
+        if (!(parseFloat(group.width) > 0)) return null;
+        const old = getComputedStyle(root, `::view-transition-old(${name})`);
+        return Math.max(group.backdropFilter !== "none" ? 1 : 0, old.backdropFilter !== "none" ? Number(old.opacity) : 0);
+    };
+    /** The desk's pane as drawn: its own strength times its rail's (null when absent). */
+    const paneShown = () => {
+        const pane = document.querySelector(".controls-pane-wrapper .controls-pane");
+        if (!pane || !(pane.getBoundingClientRect().width > 0)) return null;
+        if (getComputedStyle(pane).visibility !== "visible") return 0;
+        let o = 1;
+        for (let el = pane; el && el !== document.body; el = el.parentElement) o *= Number(getComputedStyle(el).opacity);
+        return o;
+    };
     window.__record = () => {
         const mine = (rows = []);
         const loop = (t) => {
@@ -85,6 +109,14 @@ const FRAMES = () => {
                 startOld: vt ? image(root, "old", "kf-page-start") : null,
                 dieOld: vt ? image(root, "old", "kf-subject") : null,
                 dieNew: vt ? image(root, "new", "kf-subject") : null,
+                sheetOld: vt ? image(root, "old", "kf-page-sheet") : null,
+                // The sheet's frost: its strength wherever it is drawn (on the
+                // group, at full; on the old image, at that image's strength).
+                sheetFrost: vt ? frost(root, "kf-page-sheet") : null,
+                // The live pane (after the swap, or the new page's): its
+                // strength as drawn, and whether its controls are mounted.
+                pane: paneShown(),
+                controls: document.querySelectorAll(".controls-surface").length,
             });
             requestAnimationFrame(loop);
         };
@@ -107,25 +139,36 @@ async function openDock(page) {
     await page.waitForTimeout(700);
 }
 
-async function film(start, go, landed) {
-    const context = await gpu.newContext({ viewport: { width: 1440, height: 900 } });
+const DESK = { viewport: { width: 1440, height: 900 } };
+const LANDSCAPE = { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+
+/** Every frame from the press to 300 ms after the swap (`all`), and the frames
+ *  the swap draws. */
+async function filmAll(start, go, landed, cell = DESK) {
+    const context = await gpu.newContext(cell);
     try {
         await context.addInitScript(FRAMES);
         const page = await context.newPage();
         await page.goto(at(start));
         await page.waitForSelector("[data-dock-theme]", { state: "attached", timeout: 20_000 });
         await page.waitForTimeout(2500);
-        await openDock(page);
+        if (cell.hasTouch) {
+            await page.locator(".glass-dock").first().tap();
+            await page.waitForTimeout(700);
+        } else await openDock(page);
         await page.evaluate(() => window.__record());
         await go(page);
         await page.waitForFunction(landed, null, { timeout: 20_000 });
         await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"), null, { timeout: 20_000 });
         await page.waitForTimeout(300);
-        return (await page.evaluate(() => window.__stop())).filter((r) => r.drawn);
+        const all = await page.evaluate(() => window.__stop());
+        return { all, drawn: all.filter((r) => r.drawn) };
     } finally {
         await context.close();
     }
 }
+
+const film = async (start, go, landed, cell) => (await filmAll(start, go, landed, cell)).drawn;
 
 const fmt = (v) => (v === null ? "-" : v.toFixed(2));
 
@@ -166,4 +209,36 @@ test("P-2. 1440: Home to the cube: the start screen goes out by a fade", async (
         () => location.hash.startsWith("#/cube"),
     );
     leaves(rows, "startOld");
+});
+
+test("P-3. 844x390: the cube to Home: the side sheet leaves by a fade, and its frost leaves with it", async () => {
+    const rows = await film(
+        "/cube",
+        (page) => page.locator("[data-dock-home]").first().tap(),
+        () => !location.hash.startsWith("#/cube"),
+        LANDSCAPE,
+    );
+    leaves(rows, "sheetOld");
+    const bare = rows.filter((r) => r.sheetFrost !== null && r.sheetFrost > (r.sheetOld ?? 0) + 0.02);
+    expect(
+        bare.map((r) => `frost ${fmt(r.sheetFrost)} sheet ${fmt(r.sheetOld)}`),
+        "frames whose frost stands stronger than the sheet it belongs to",
+    ).toEqual([]);
+});
+
+test("P-4. 1440: Home to the cube: the pane arrives whole, its controls in it, by a fade", async () => {
+    const { all } = await filmAll(
+        "/",
+        (page) => page.evaluate(() => (location.hash = "#/cube")),
+        () => location.hash.startsWith("#/cube") && document.querySelectorAll(".controls-surface").length > 0,
+    );
+    const live = all.filter((r) => !r.vt && r.pane !== null);
+    const trace = live.map((r) => `${fmt(r.pane)}${r.controls ? "" : "!"}`).join(" ");
+    expect(live.length, `frames after the swap: ${trace}`).toBeGreaterThanOrEqual(5);
+    const empty = live.filter((r) => r.pane > 0.02 && r.controls === 0);
+    expect(empty.length, `frames showing the pane without its controls (!): ${trace}`).toBe(0);
+    const fading = live.filter((r) => r.pane > 0.02 && r.pane < 0.98).length;
+    expect(fading, `frames it fades in: ${trace}`).toBeGreaterThanOrEqual(3);
+    const steps = live.slice(1).map((r, i) => Math.abs(r.pane - live[i].pane));
+    expect(Math.max(...steps), `its largest step: ${trace}`).toBeLessThanOrEqual(0.4);
 });

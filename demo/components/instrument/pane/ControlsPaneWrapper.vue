@@ -60,7 +60,7 @@
             :class="[
                 'controls-pane group/controls min-w-0',
                 paneScrollable ? 'overflow-x-hidden overflow-y-auto' : 'overflow-clip',
-                { 'controls-pane--awaiting': !hostShown },
+                { 'controls-pane--awaiting': awaiting && !isShortLayout },
             ]"
         >
             <div class="controls-content h-full flex flex-col">
@@ -257,6 +257,7 @@
             class="controls-drawer-content"
             :data-rung="rung"
             :data-leaving="sheetLeaving ? '' : undefined"
+            :data-awaiting="awaiting && isShortLayout ? '' : undefined"
             :style="sheetStyle"
             @click.capture="onParkedHeaderPress"
             @open-auto-focus.prevent
@@ -565,18 +566,20 @@ const shownControlHosts = computed(() => (hostShown.value ? selectedControlHosts
 // FIFTY-FOURTH I (FULLY in) — the pane arrives whole. Its frame alone came in
 // with the page and stood empty (a blank slab at 1440, the ribbon at its foot)
 // until its host mounted after the swap and filled it. While the host waits
-// the pane's body stands unseen (`controls-pane--awaiting`: opacity only, so
-// the stage is laid out for it and nothing moves), and in the frame the host
-// mounts the body fades in whole, frame and controls together, over glass's
-// entrance clock (200 ms, ease-out). An animation of its own (WAAPI), not a
-// CSS one: glass's reduced-motion reset shortens every CSS animation to
-// 0.01 ms, and reduced motion is a fade, never a cut.
+// the pane stands unseen (laid out, so nothing moves): the desk's pane body
+// (`controls-pane--awaiting`), or a landscape phone's whole side sheet
+// (`data-awaiting`: its frosted plate is the pane's frame there). In the frame the host mounts it fades in whole,
+// frame and controls together, over glass's entrance clock (200 ms,
+// ease-out). An animation of its own (WAAPI), not a CSS one: glass's
+// reduced-motion reset shortens every CSS animation to 0.01 ms, and reduced
+// motion is a fade, never a cut.
+const awaiting = computed(() => !hostShown.value);
 watch(
     hostShown,
     (shown) => {
         if (!shown) return;
         const pane = paneEl.value;
-        const el = pane instanceof Element ? pane : (pane?.$el as Element | undefined);
+        const el = isShortLayout.value ? sheetEl() : pane instanceof Element ? pane : (pane?.$el as Element | undefined);
         if (typeof el?.animate !== "function") return;
         const ease = getComputedStyle(el).getPropertyValue("--ease-out").trim() || "ease-out";
         el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: ease, fill: "backwards" });
@@ -1046,6 +1049,13 @@ watch(
    of its own; the pane carried into it is the sheet region's body row. */
 .sheet-pane-slot {
     display: contents;
+}
+/* A landscape phone's side sheet mounted inside a page change stands unseen
+   until its controls arrive after the swap, then fades in whole
+   (`awaiting`; the pane's rule, ControlsPaneWrapper.css). Portalled, so
+   unscoped. */
+.controls-drawer-content[data-awaiting] {
+    visibility: hidden;
 }
 /* The upright phone sheet (portalled, so unscoped): on its way out it holds
    opacity 0 until glass removes it, and takes no press (the fade itself is the

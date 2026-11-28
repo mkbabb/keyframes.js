@@ -16,17 +16,39 @@
    - a part on both pages (the cube's pane to the easing's) does both: its
      group moves between the two boxes, the old content out, then the new in.
 
-   The parts: the controls pane (the desk's rail, the phone's sheet) and
+   The parts: the controls pane (the desk's rail; the phone's sheet, below) and
    Home's start screen (EditorShell). The docks carry their own look
    (dock-swap.css); the die is named in CubeTarget.css and drawn once, below.
    Under reduced motion nothing is named (App.vue): the swap is one fade of
    the page. These rules are global: a scoped sheet's attribute never matches
    a View-Transition pseudo-element. */
 
-:root:active-view-transition .controls-pane-wrapper,
-:root:active-view-transition .controls-drawer-content {
+:root:active-view-transition .controls-pane-wrapper {
     view-transition-name: kf-page-pane;
     view-transition-class: kf-page-part;
+}
+
+/* A landscape phone's side sheet (an upright phone's, when open) is glass's
+   frosted plate (`--glass-blur-floating`). The platform carries a captured
+   element's backdrop-filter on its group, at full strength for the whole
+   swap: the leaving sheet's image faded in 95 ms and its frost stood on, a
+   plate of blurred page with no sheet in it until the swap ended (844 x 390,
+   the cube to Home). The frost goes on the sheet's images instead, so it
+   leaves and arrives with them. A sheet that waits for its controls
+   (`data-awaiting`) is not named: it arrives after the swap, whole. */
+:root:active-view-transition .controls-drawer-content:not([data-awaiting]) {
+    view-transition-name: kf-page-sheet;
+    view-transition-class: kf-page-part;
+}
+
+::view-transition-group(kf-page-sheet) {
+    backdrop-filter: none;
+}
+
+::view-transition-old(kf-page-sheet),
+::view-transition-new(kf-page-sheet) {
+    backdrop-filter: var(--glass-blur-floating);
+    border-radius: var(--radius-3xl);
 }
 
 :root:active-view-transition .start-screen {
