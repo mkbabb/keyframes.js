@@ -315,15 +315,9 @@
     }
 }
 
-/* ── F9 PRM guard — snap, don't animate the idle-fade ──
-   Under PRM the desktop idle dim still APPLIES (an opacity rest state,
-   legibility-preserving) but its transition SNAPS. (The mobile sheet's PRM snap
-   is owned by the Sheet's own motion axis — no CSS here.) */
-@media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
-    .controls-pane-wrapper.controls-pane--open {
-        transition: none;
-    }
-}
+/* F9 under reduced motion: the desktop idle dim and its lift keep their
+   fade (opacity alone; the rule that snapped it is gone with glass's stilling
+   of it). */
 
 /* X-DS pass 1 (KF-P1-12) — THE SCROLLER'S CUT IS SOFT AND SAYS "MORE": a
    surface taller than its port fades at the edge that still has content past

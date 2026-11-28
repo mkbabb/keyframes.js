@@ -139,9 +139,15 @@
     opacity: 0;
     transform: scale(0.6);
 }
+/* Reduced motion: the two glyphs cross-fade in place, at their size (it was a
+   cut while glass's reduced-motion rule stilled this transition). */
 @media (prefers-reduced-motion: reduce) {
     .preview-eye__glyph {
-        transition: none;
+        transition-property: opacity;
+    }
+    [data-preview="shown"] .preview-eye__glyphs [data-glyph="eye-off"],
+    [data-preview="hidden"] .preview-eye__glyphs [data-glyph="eye"] {
+        transform: none;
     }
 }
 
