@@ -60,6 +60,7 @@
             :class="[
                 'controls-pane group/controls min-w-0',
                 paneScrollable ? 'overflow-x-hidden overflow-y-auto' : 'overflow-clip',
+                { 'controls-pane--awaiting': !hostShown },
             ]"
         >
             <div class="controls-content h-full flex flex-col">
@@ -119,7 +120,6 @@
                             "
                             :data-fold-key="host.animation.id"
                             class="controls-surface"
-                            @vue:mounted="arrive"
                         >
                             <!-- LP-1 — THE WRITE→RENDER EDGE. `host.layer` and
                                  `host.blendAvailable` are re-read from the engine
@@ -357,7 +357,6 @@ import {
 import { createReusableTemplate, useEventListener, useMediaQuery } from "@vueuse/core";
 import {
     type ComponentPublicInstance,
-    type VNode,
     computed,
     nextTick,
     onBeforeUnmount,
@@ -563,16 +562,27 @@ onMounted(() => {
 });
 onBeforeUnmount(() => stopArrival?.());
 const shownControlHosts = computed(() => (hostShown.value ? selectedControlHosts.value : []));
-/** A host that arrives after a swap fades in over glass's entrance clock
- *  (200 ms, ease-out). An animation of its own (WAAPI), not a CSS one:
- *  glass's reduced-motion reset shortens every CSS animation to 0.01 ms, and
- *  reduced motion is a fade, never a cut. */
-function arrive(vnode: VNode) {
-    const el = vnode.el as Element | null;
-    if (!hostArrives || typeof el?.animate !== "function") return;
-    const ease = getComputedStyle(el).getPropertyValue("--ease-out").trim() || "ease-out";
-    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: ease });
-}
+// FIFTY-FOURTH I (FULLY in) — the pane arrives whole. Its frame alone came in
+// with the page and stood empty (a blank slab at 1440, the ribbon at its foot)
+// until its host mounted after the swap and filled it. While the host waits
+// the pane's body stands unseen (`controls-pane--awaiting`: opacity only, so
+// the stage is laid out for it and nothing moves), and in the frame the host
+// mounts the body fades in whole, frame and controls together, over glass's
+// entrance clock (200 ms, ease-out). An animation of its own (WAAPI), not a
+// CSS one: glass's reduced-motion reset shortens every CSS animation to
+// 0.01 ms, and reduced motion is a fade, never a cut.
+watch(
+    hostShown,
+    (shown) => {
+        if (!shown) return;
+        const pane = paneEl.value;
+        const el = pane instanceof Element ? pane : (pane?.$el as Element | undefined);
+        if (typeof el?.animate !== "function") return;
+        const ease = getComputedStyle(el).getPropertyValue("--ease-out").trim() || "ease-out";
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: ease, fill: "backwards" });
+    },
+    { flush: "post" },
+);
 
 // X.KF.W13V.s2 — the master-clock channels (Sequence): the Timeline pane's
 // Sequence mode mounts on these instead of a ChannelControls host.

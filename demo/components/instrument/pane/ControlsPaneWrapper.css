@@ -361,6 +361,13 @@
     min-block-size: 0;
 }
 
+/* FIFTY-FOURTH I — a pane mounted inside a page change stands unseen until its
+   host arrives after the swap, then fades in whole (ControlsPaneWrapper,
+   `hostShown`). Opacity only: the stage is laid out for it from the start. */
+.controls-pane--awaiting {
+    opacity: 0;
+}
+
 /* The upright phone sheet's first row: Reset and, with two or more channels,
    the channel select, on the pane's one inline inset. (Reset's glyph size is
    SheetResetButton's own.) */
