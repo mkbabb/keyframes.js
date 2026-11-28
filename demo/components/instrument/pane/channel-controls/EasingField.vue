@@ -73,11 +73,14 @@
                  that token, still bounded by the room beside the trigger. On a
                  touch screen the opening focus does not land in the search
                  field, so the keyboard does not rise over the curves; a tap in
-                 the field asks for it. -->
+                 the field asks for it. Its height is bounded by the room above
+                 or below the trigger too: on a landscape phone (844x390) 60dvh
+                 stood 46 px past the screen's top, its search field and filter
+                 out of reach. -->
             <PopoverContent
                 align="start"
                 aria-label="Easing curves"
-                class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] max-h-[var(--easing-dropdown-max-h)] flex-col"
+                class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] max-h-[min(var(--easing-dropdown-max-h),var(--reka-popover-content-available-height,100dvh))] flex-col"
                 @open-auto-focus="onOpenFocus"
             >
                 <EasingCatalogue

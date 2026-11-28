@@ -151,6 +151,27 @@ test.describe("the easing picker: wider and searchable", () => {
             await ctx.close();
         }
     });
+
+    for (const [w, h] of [
+        [844, 390],
+        [932, 430],
+    ]) {
+        test(`${w}x${h}: the whole picker is on the screen, its search field in reach`, async ({ browser }) => {
+            const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+            try {
+                const page = await ctx.newPage();
+                const dialog = await openPicker(page, true);
+                const box = await dialog.boundingBox();
+                expect(box.y, "its top on the screen").toBeGreaterThanOrEqual(0);
+                expect(box.y + box.height).toBeLessThanOrEqual(h);
+                const field = await dialog.getByRole("searchbox", { name: "Search curves" }).boundingBox();
+                expect(field, "a search field").not.toBeNull();
+                expect(field.y).toBeGreaterThanOrEqual(0);
+            } finally {
+                await ctx.close();
+            }
+        });
+    }
 });
 
 test.describe("the easing cards: a hover moves the ball when the scene is not playing", () => {
