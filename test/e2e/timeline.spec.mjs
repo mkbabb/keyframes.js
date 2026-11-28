@@ -11,6 +11,14 @@
  * - On an upright phone, a finger dragged along the track scrubs it the whole
  *   way (the controls sheet never takes the pointer off the track), and
  *   nothing scrolls sideways.
+ * - The frame under the track holds one height on every stop and between them
+ *   (its card and the dock under it never jump).
+ * - Nothing teleports: a tap on a stop walks the die there, and Remove blends
+ *   its pose, over frames, never in one.
+ * - On an upright phone the dock's Time and the Timeline are one clock: a
+ *   Timeline seek while paused moves both.
+ * - Under reduced motion the die travels nowhere and never cuts: a tap on a
+ *   stop, or Remove, fades it out, and it takes the new pose unseen.
  *
  * Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=<url> runs it against a deploy or a served build.
@@ -72,6 +80,82 @@ async function pointAt(page, percent) {
 const dieTransform = (page) =>
     page.evaluate(() => getComputedStyle(document.querySelector(".cube-stage .cube")).transform);
 const frameText = (page) => page.locator("[data-timeline-frame]").first().textContent();
+const frameHeight = (page) =>
+    page.locator("[data-timeline-frame]").first().evaluate((e) => Math.round(e.getBoundingClientRect().height * 10) / 10);
+
+/** Record the die's transform on every frame while `act` runs, and return the
+ *  angle (degrees) it turned between each pair of frames. */
+async function dieSteps(page, act, settleMs = 900) {
+    await page.evaluate(() => {
+        const w = window;
+        w.__die = [];
+        w.__dieOn = true;
+        const tick = () => {
+            if (!w.__dieOn) return;
+            w.__die.push(getComputedStyle(document.querySelector(".cube-stage .cube")).transform);
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+    await act();
+    await page.waitForTimeout(settleMs);
+    const rows = await page.evaluate(() => {
+        window.__dieOn = false;
+        return window.__die;
+    });
+    const R = (s) => {
+        if (!s || s === "none") return null;
+        const v = s.slice(s.indexOf("(")).match(/-?[\d.e-]+/g).map(Number);
+        if (s.startsWith("matrix3d")) return [[v[0], v[4], v[8]], [v[1], v[5], v[9]], [v[2], v[6], v[10]]];
+        return [[v[0], v[2], 0], [v[1], v[3], 0], [0, 0, 1]];
+    };
+    const angle = (A, B) => {
+        if (!A || !B) return 0;
+        let tr = 0;
+        for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) tr += A[k][i] * B[k][i];
+        const s0 = Math.hypot(A[0][0], A[1][0], A[2][0]) ** 2;
+        return (Math.acos(Math.max(-1, Math.min(1, (tr / s0 - 1) / 2))) * 180) / Math.PI;
+    };
+    const steps = [];
+    for (let i = 1; i < rows.length; i++) steps.push(angle(R(rows[i - 1]), R(rows[i])));
+    return steps;
+}
+
+/** Record the die's transform and how much of it shows (its opacity times
+ *  every ancestor's) on every frame while `act` runs. */
+async function diePoses(page, act, settleMs = 900) {
+    await page.evaluate(() => {
+        const w = window;
+        w.__pose = [];
+        w.__poseOn = true;
+        const tick = () => {
+            if (!w.__poseOn) return;
+            const die = document.querySelector(".cube-stage .cube");
+            let shown = 1;
+            for (let e = die; e; e = e.parentElement) shown *= Number(getComputedStyle(e).opacity);
+            w.__pose.push({ tf: getComputedStyle(die).transform, shown });
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    });
+    await act();
+    await page.waitForTimeout(settleMs);
+    return page.evaluate(() => {
+        window.__poseOn = false;
+        return window.__pose;
+    });
+}
+/** A pose change is never seen: each frame that turns the die shows none of
+ *  it; the die goes unseen and comes back by a fade of frames. */
+function expectFadeThrough(rows, what) {
+    const changes = rows.filter((r, i) => i > 0 && r.tf !== rows[i - 1].tf);
+    const trace = rows.map((r) => r.shown.toFixed(2)).join(" ");
+    expect(changes.length, `${what}: the die takes the new pose`).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...changes.map((r) => r.shown)), `${what}: it turns only while unseen (${trace})`).toBeLessThan(0.05);
+    const between = rows.filter((r) => r.shown > 0.05 && r.shown < 0.95);
+    expect(between.length, `${what}: a fade of frames, never a cut (${trace})`).toBeGreaterThanOrEqual(3);
+    expect(rows.at(-1).shown, `${what}: and it is back`).toBeGreaterThan(0.95);
+}
 
 test.describe("desk (1440x900, mouse)", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
@@ -121,6 +205,68 @@ test.describe("desk (1440x900, mouse)", () => {
     });
 });
 
+test.describe("desk (1440x900, mouse): nothing jumps", () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test("the frame holds one height on every stop and between them", async ({ page }) => {
+        await page.goto(at("/cube?pane=timeline"));
+        await trackBox(page);
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.click();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+        const heights = [];
+        const stops = page.locator(".timeline-stop");
+        for (let i = 0; i < (await stops.count()); i++) {
+            const b = await stops.nth(i).boundingBox();
+            await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+            await expect(stops.nth(i)).toHaveAttribute("aria-current", "true");
+            await page.waitForTimeout(600);
+            heights.push(await frameHeight(page));
+        }
+        const p37 = await pointAt(page, 37);
+        await page.mouse.click(p37.x, p37.y);
+        await page.waitForTimeout(400);
+        heights.push(await frameHeight(page));
+        expect(new Set(heights).size, `one height: ${heights.join(" ")}`).toBe(1);
+    });
+
+    test("a tap on a stop walks the die there, and Remove blends its pose", async ({ page }) => {
+        await page.goto(at("/cube?pane=timeline"));
+        await trackBox(page);
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.click();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+        const p40 = await pointAt(page, 40);
+        await page.mouse.click(p40.x, p40.y);
+        await page.waitForTimeout(500);
+        // to the end stop: the die turns over frames, not in one
+        const last = page.locator(".timeline-stop").last();
+        const b = await last.boundingBox();
+        const tap = await dieSteps(page, () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2));
+        const moving = tap.filter((d) => d > 0.05);
+        expect(moving.length, `a walk of frames: ${tap.map((d) => d.toFixed(1)).join(" ")}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...tap), "no frame turns it as far as a jump did (73-112°)").toBeLessThan(45);
+
+        // Add at 40 %, move it, rest on it, Remove: the pose blends
+        await page.mouse.click(p40.x, p40.y);
+        await page.waitForTimeout(500);
+        await page.locator('[data-timeline-verb="add"]').first().click();
+        await page.waitForTimeout(400);
+        const added = page.locator(".timeline-stop").nth(1);
+        await added.focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+        await page.waitForTimeout(300);
+        const ab = await added.boundingBox();
+        await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2);
+        await expect(added).toHaveAttribute("aria-current", "true");
+        await page.waitForTimeout(600);
+        const removal = await dieSteps(page, () => page.locator('[data-timeline-verb="remove"]').first().click());
+        const turned = removal.filter((d) => d > 0.05);
+        expect(turned.length, `a blend of frames: ${removal.map((d) => d.toFixed(1)).join(" ")}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...removal), "never the one-frame 135° of a cut").toBeLessThan(45);
+    });
+});
+
 test.describe("phone (390x844, touch)", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -150,5 +296,58 @@ test.describe("phone (390x844, touch)", () => {
         values.forEach((v, i) => expect(Math.abs(v - expected[i]), `the playhead followed the finger: ${values.join(" ")}`).toBeLessThanOrEqual(2));
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await cdp.detach();
+    });
+
+    test("the dock's Time and the Timeline are one clock after a Timeline seek while paused", async ({ page }) => {
+        await page.goto(at("/cube?pane=timeline&sheet=1"));
+        await trackBox(page);
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.tap();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+        await trackBox(page);
+        const time = page.locator('[role="slider"][aria-label="Time"]').first();
+        for (const percent of [37, 60]) {
+            const p = await pointAt(page, percent);
+            await page.touchscreen.tap(p.x, p.y);
+            await page.waitForTimeout(500);
+            const timeline = Number(await page.locator(TRACK).first().getAttribute("aria-valuenow"));
+            const dock = Math.round(Number(await time.getAttribute("aria-valuenow")) * 100);
+            expect(Math.abs(dock - timeline), `Time ${dock} against the Timeline ${timeline}`).toBeLessThanOrEqual(1);
+        }
+    });
+});
+
+test.describe("phone (390x844, touch), reduced motion", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("a tap on a stop and Remove fade the die out and in; it never travels, never cuts", async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(at("/cube?pane=timeline&sheet=1"));
+        await trackBox(page);
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.tap();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+        const p40 = await pointAt(page, 40);
+        await page.touchscreen.tap(p40.x, p40.y);
+        await page.waitForTimeout(500);
+
+        const last = page.locator(".timeline-stop").last();
+        const b = await last.boundingBox();
+        expectFadeThrough(await diePoses(page, () => page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)), "a tap on the end stop");
+
+        // Add at 40 %, move it, rest on it, Remove
+        await page.touchscreen.tap(p40.x, p40.y);
+        await page.waitForTimeout(500);
+        await page.locator('[data-timeline-verb="add"]').first().tap();
+        await page.waitForTimeout(400);
+        const added = page.locator(".timeline-stop").nth(1);
+        await added.focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+        await page.waitForTimeout(300);
+        const ab = await added.boundingBox();
+        await page.touchscreen.tap(ab.x + ab.width / 2, ab.y + ab.height / 2);
+        await expect(added).toHaveAttribute("aria-current", "true");
+        await page.waitForTimeout(600);
+        expectFadeThrough(await diePoses(page, () => page.locator('[data-timeline-verb="remove"]').first().tap()), "Remove");
     });
 });

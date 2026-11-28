@@ -162,6 +162,67 @@ export function frameAt(
 export const frameCSS = (frame: ChannelFrame): string =>
     `${frame.selector} {\n${frame.lines.map((l) => `  ${l.property}: ${l.value};`).join("\n")}\n}`;
 
+/** A value's words: split at the spaces outside any parentheses, so a
+ *  function (`rotateX(133.2deg)`, `var(--rotationX)`, `oklch(66% 0.2 294deg)`)
+ *  is one word. The frame never breaks a line inside one. */
+export const valueWords = (value: string): string[] => {
+    const words: string[] = [];
+    let depth = 0;
+    let word = "";
+    for (const ch of value) {
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth = Math.max(0, depth - 1);
+        if (depth === 0 && /\s/.test(ch)) {
+            if (word) words.push(word);
+            word = "";
+        } else word += ch;
+    }
+    if (word) words.push(word);
+    return words;
+};
+
+/** How finely the loop is read for the frame's widest moment. */
+const RESERVE_SAMPLES = 101;
+/** The most reserve layers drawn (one per distinct shape a line takes). */
+const RESERVE_LAYERS = 3;
+
+/**
+ * The frame block's reserve: frames, drawn unseen under the live one, as wide
+ * as anything the block will show, so the block holds one height whatever the
+ * playhead rests on. Every stop's own rule and the moment read across the loop
+ * are the candidates. In the block's monospace each line breaks only between
+ * words, and a line of longer words never needs fewer rows, so each line
+ * reserves its longest word in each place; a line that takes two shapes (a
+ * declared `var()` against the computed degrees) reserves both, in two layers.
+ */
+export function frameReserve(animation: KeyframesAnimation<any>, stops: readonly ChannelStop[]): ChannelFrame[] {
+    const candidates: ChannelFrame[] = stops.map((stop) => frameAt(animation, stop.percent / 100, stop));
+    for (let i = 0; i < RESERVE_SAMPLES; i++) candidates.push(frameAt(animation, i / (RESERVE_SAMPLES - 1), null));
+
+    let selector = "";
+    const shapes = new Map<string, Map<number, string[]>>();
+    for (const frame of candidates) {
+        if (frame.selector.length > selector.length) selector = frame.selector;
+        for (const { property, value } of frame.lines) {
+            const words = valueWords(value);
+            let byCount = shapes.get(property);
+            if (!byCount) shapes.set(property, (byCount = new Map()));
+            const widest = byCount.get(words.length);
+            if (!widest) byCount.set(words.length, words);
+            else words.forEach((w, i) => (w.length > widest[i]!.length ? (widest[i] = w) : undefined));
+        }
+    }
+    const layers = Math.min(RESERVE_LAYERS, Math.max(0, ...[...shapes.values()].map((m) => m.size)));
+    return Array.from({ length: layers }, (_, layer) => ({
+        selector,
+        stopId: null,
+        lines: [...shapes].map(([property, byCount]) => {
+            const options = [...byCount.values()];
+            return { property, value: (options[layer] ?? options[0]!).join(" ") };
+        }),
+    }));
+}
+
 interface History {
     past: Frames[];
     future: Frames[];
@@ -182,6 +243,13 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
     /** Runs after every recompile this timeline makes (the sheet's buffer and
      *  the group's composite take it from here). */
     onCommit?: (animation: KeyframesAnimation<any>) => void;
+    /** Runs after each frame of a pose blend's recompile (the held playhead
+     *  re-poses the element in place). */
+    onBlendFrame?: () => void;
+    /** Under reduced motion: hides the element while `swap` lands (a fade
+     *  out and in), in place of the blend. False when it cannot (the blend
+     *  runs instead). */
+    swapUnseen?: (swap: () => void) => boolean;
 } = {}) {
     /** Bumped on every recompile, so the reads below re-evaluate. */
     const revision = ref(0);
@@ -192,10 +260,12 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         historyLength.value = { past: h.past.length, future: h.future.length };
     };
 
+    /** The blend's own stop while one runs (never drawn, never a target). */
+    const hidden = ref<number | null>(null);
     const stops = computed<ChannelStop[]>(() => {
         void revision.value;
         void opts.source?.value;
-        return stopsOf(getAnimation());
+        return stopsOf(getAnimation()).filter((s) => s.id !== hidden.value);
     });
 
     const restingStop = (progress: number): ChannelStop | null =>
@@ -220,6 +290,79 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         syncHistory();
     };
 
+    // ── The pose blend ──────────────────────────────────────────────────────
+    // Removing the stop the playhead rests on, or bringing one back, changes
+    // the pose at that instant: written at once, the element turned up to 135°
+    // in one frame. The new frames are written, then a stop at the playhead
+    // (the restored stop itself, or one of the blend's own, never drawn) walks
+    // from the pose that was there to the pose the new frames paint, mixed by
+    // keyframes.js itself; then that stop takes its own values, or leaves.
+    // Under reduced motion the element fades out, and back in on the new pose.
+    let blend: { finish: () => void } | null = null;
+    /** End a blend in flight on its last frame (any edit first does). */
+    const settle = () => blend?.finish();
+
+    const write = (next: Frames, at: number | null, done: () => void) => {
+        settle();
+        const animation = getAnimation();
+        const from = at === null ? null : sample(animation, at);
+        apply(next);
+        const to = at === null ? null : sample(animation, at);
+        const mixer = from && to && !samePose(from, to) ? mixerOf(animation, from, to) : null;
+        if (at === null || !from || !mixer) return done();
+
+        const resting = next.find(
+            (f) => f.start.kind === "percent" && Math.abs(f.start.value - at) * 100 <= STOP_REST_EPSILON,
+        );
+        const own = resting ? null : bridgeAt(animation, at, from);
+        const carrier = resting ?? own;
+        if (!carrier) return done();
+        const declared = carrier.vars;
+        if (own) hidden.value = own.id;
+        carrier.vars = shaped(from) as typeof carrier.vars;
+        apply(frames());
+
+        let frame = 0;
+        let walked = 0;
+        let last: number | null = null;
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (frame) cancelAnimationFrame(frame);
+            blend = null;
+            if (own) {
+                apply(frames().filter((f) => f !== own));
+                hidden.value = null;
+            } else {
+                carrier.vars = declared;
+                apply(frames());
+            }
+            done();
+        };
+        const step = (now: number) => {
+            frame = 0;
+            // the first frame drawn already moves: it covers one frame; a
+            // stalled frame covers at most two, so a stall never eats the blend
+            walked += last === null ? ONE_FRAME_MS : Math.min(2 * ONE_FRAME_MS, now - last);
+            last = now;
+            const u = Math.min(1, walked / BLEND_MS);
+            if (u >= 1) return finish();
+            const mixed = sample(mixer, u * u * (3 - 2 * u));
+            if (!mixed) return finish();
+            carrier.vars = shaped(mixed) as typeof carrier.vars;
+            apply(frames());
+            opts.onBlendFrame?.();
+            frame = requestAnimationFrame(step);
+        };
+        blend = { finish };
+        opts.onBlendFrame?.();
+        // reduced motion: the old pose holds until the element is unseen, and
+        // the new one is there when it fades back in
+        if (opts.swapUnseen?.(finish)) return;
+        frame = requestAnimationFrame(step);
+    };
+
     /** The band a stop may move in: between its neighbours, never onto them. */
     const boundsOf = (id: number): [number, number] => {
         const list = stops.value;
@@ -231,6 +374,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
 
     /** Move a stop (one recompile; no history, no commit: a drag's frame). */
     const place = (id: number, percent: number): number => {
+        settle();
         const [lo, hi] = boundsOf(id);
         // whole percents: a stop is written as CSS writes it (`60%`)
         const at = Math.round(Math.min(hi, Math.max(lo, percent)));
@@ -246,6 +390,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
 
     /** A whole move: one history entry, one commit. */
     const move = (id: number, percent: number): void => {
+        settle();
         const before = stops.value.find((s) => s.id === id)?.percent;
         record();
         const after = place(id, percent);
@@ -256,6 +401,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
 
     /** A drag: one history entry at its start, a recompile per frame, one commit at its end. */
     const beginMove = () => {
+        settle();
         record();
         const startFrames = historyFor(getAnimation()).past.at(-1);
         return {
@@ -272,12 +418,37 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
 
     const canRemove = computed(() => stops.value.length > MIN_STOPS);
 
-    /** Remove a stop (never below two). Reports whether it went. */
-    const remove = (id: number): boolean => {
-        if (!canRemove.value || !stops.value.some((s) => s.id === id)) return false;
+    /** Remove a stop (never below two). `at` is the held playhead, whose pose
+     *  blends (null while playing). Returns the removal, for its own undo, or
+     *  null when nothing went. */
+    const remove = (id: number, at: number | null = null): Removal | null => {
+        settle();
+        if (!canRemove.value || !stops.value.some((s) => s.id === id)) return null;
+        const removed = getAnimation().templateFrames.find((f) => f.id === id)!;
         record();
-        apply(frames().filter((f) => f.id !== id));
-        commit();
+        const entry = historyFor(getAnimation()).past.at(-1)!;
+        write(
+            frames().filter((f) => f.id !== id),
+            at,
+            commit,
+        );
+        return { frame: removed, entry };
+    };
+
+    /** Bring back what `removal` took: the top of the trail when it still is
+     *  (an ordinary undo, which keeps redo), else the stop itself, unless it is
+     *  back already or another now sits where it stood. */
+    const restore = (removal: Removal, at: number | null = null): boolean => {
+        settle();
+        const h = historyFor(getAnimation());
+        if (h.past.at(-1) === removal.entry) return undo(at);
+        const list = frames();
+        if (list.some((f) => f.id === removal.frame.id)) return false;
+        const start = removal.frame.start;
+        if (start.kind !== "percent") return false;
+        if (stops.value.some((s) => Math.abs(s.percent - start.value * 100) < STOP_MIN_GAP)) return false;
+        record();
+        write([...list, removal.frame], at, commit);
         return true;
     };
 
@@ -292,6 +463,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
      *  channel's own shape: flat CSS declarations, or an object channel's
      *  nested values. */
     const add = (progress: number): number | null => {
+        settle();
         if (!canAddAt(progress)) return null;
         const animation = getAnimation();
         const percent = Math.round(progress * 100);
@@ -309,24 +481,26 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         return animation.templateFrames.find((f) => !before.has(f.id))?.id ?? null;
     };
 
-    const undo = (): boolean => {
+    /** Step back along the trail; `at` is the held playhead, whose pose
+     *  blends (null while playing). */
+    const undo = (at: number | null = null): boolean => {
+        settle();
         const h = historyFor(getAnimation());
         const prev = h.past.pop();
         if (!prev) return false;
         h.future.push(frames());
-        apply(prev);
         syncHistory();
-        commit();
+        write(prev, at, commit);
         return true;
     };
-    const redo = (): boolean => {
+    const redo = (at: number | null = null): boolean => {
+        settle();
         const h = historyFor(getAnimation());
         const next = h.future.pop();
         if (!next) return false;
         h.past.push(frames());
-        apply(next);
         syncHistory();
-        commit();
+        write(next, at, commit);
         return true;
     };
 
@@ -346,11 +520,14 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         move,
         beginMove,
         remove,
+        restore,
         canRemove,
         add,
         canAddAt,
         undo,
         redo,
+        /** End a pose blend in flight on its last frame. */
+        settle,
         canUndo: computed(() => historyLength.value.past > 0),
         canRedo: computed(() => historyLength.value.future > 0),
     };
@@ -363,5 +540,58 @@ const sameStarts = (a: Frames | undefined, b: Frames): boolean =>
         const g = b[i]!;
         return f.id === g.id && f.start.kind === g.start.kind && (f.start as { value?: number }).value === (g.start as { value?: number }).value;
     });
+
+/** What a removal took, and the trail entry it made: its toast's Undo
+ *  brings back that stop, whatever came after it. */
+export interface Removal {
+    frame: Frames[number];
+    entry: Frames;
+}
+
+/** How long a pose takes to blend into the new frames' pose (ms). */
+export const BLEND_MS = 240;
+const ONE_FRAME_MS = 1000 / 60;
+
+/** A sample's flat keys written in the channel's own shape (nested for an
+ *  object channel's `rotation.y`), its values as sampled. */
+const shaped = (flat: Record<string, unknown>): Record<string, unknown> => {
+    const vars: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(flat)) setPath(vars, k, v);
+    return vars;
+};
+
+/** Two samples paint the same pose (as the frame would read them). */
+const samePose = (a: Record<string, unknown>, b: Record<string, unknown>): boolean =>
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every((k) => tidyNumbers(String(a[k])) === tidyNumbers(String(b[k])));
+
+/** keyframes.js mixing one pose into another: a two-stop animation of the
+ *  channel's own kind, sampled 0 → 1. `null` when the two do not mix. */
+const mixerOf = (
+    animation: KeyframesAnimation<any>,
+    from: Record<string, unknown>,
+    to: Record<string, unknown>,
+): KeyframesAnimation<any> | null => {
+    try {
+        const Kind = animation.constructor as new (options: object) => KeyframesAnimation<any>;
+        const renderer = animation.templateFrames[0]?.transform;
+        const mixer = new Kind({ duration: 1000, iterationCount: 1, timingFunction: "linear", useWAAPI: false });
+        mixer.addFrame("0%", shaped(from), renderer).addFrame("100%", shaped(to), renderer).parse();
+        return sample(mixer, 0.5) ? mixer : null;
+    } catch {
+        return null;
+    }
+};
+
+/** A stop of the blend's own at `at`, holding `pose`. */
+const bridgeAt = (
+    animation: KeyframesAnimation<any>,
+    at: number,
+    pose: Record<string, unknown>,
+): Frames[number] | null => {
+    const before = new Set(animation.templateFrames.map((f) => f.id));
+    animation.addFrame(`${at * 100}%`, shaped(pose), animation.templateFrames[0]?.transform);
+    return animation.templateFrames.find((f) => !before.has(f.id)) ?? null;
+};
 
 export type ChannelTimeline = ReturnType<typeof useChannelTimeline>;

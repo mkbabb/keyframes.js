@@ -158,6 +158,7 @@ describe("the keyframe Timeline in a parked pane", () => {
         await nextTick();
         // the mount reads the clock once, to draw where it stands
         const atMount = reads.n;
+        expect(atMount, "once at mount, never a loop's worth").toBeLessThanOrEqual(1);
         await frames(10);
         expect(reads.n).toBe(atMount);
 

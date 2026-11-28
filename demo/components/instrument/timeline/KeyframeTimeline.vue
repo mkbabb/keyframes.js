@@ -9,6 +9,7 @@
         <CardContent class="relative p-0">
             <ConfiguratorLayer label="Timeline" default-open body-class="flex grow flex-col gap-3 space-y-0 pb-4">
                 <LaneTrack
+                    ref="trackRef"
                     :class="[
                         'kf-focus-ring timeline-track relative h-12 rounded-[var(--radius-field)] border border-border bg-muted cursor-pointer select-none overflow-x-clip overflow-y-visible touch-pan-y',
                     ]"
@@ -25,10 +26,15 @@
                     @scrub-end="onScrubEnd"
                 >
                     <template #scrub="{ beginDrag }">
+                        <!-- A stop comes and goes by fading where it stands (Add,
+                             Remove, Undo), never in one frame: one born after
+                             the pane opened fades in; one that leaves is drawn
+                             for a moment as an inert ghost, fading out. -->
                         <div
                             v-for="stop in stops"
                             :key="stop.id"
                             class="kf-focus-ring timeline-stop absolute top-1/2 z-controls cursor-grab"
+                            :data-born="bornIds.has(stop.id) ? '' : undefined"
                             :data-state="restingId === stop.id ? 'current' : undefined"
                             :aria-current="restingId === stop.id ? 'true' : undefined"
                             :data-stop-id="stop.id"
@@ -43,34 +49,21 @@
                             @pointerdown.stop="onStopPointerDown($event, stop, beginDrag)"
                             @keydown="onStopKeydown($event, stop)"
                         ></div>
+                        <div
+                            v-for="gone in leaving"
+                            :key="`gone-${gone.id}`"
+                            class="timeline-stop-gone absolute top-1/2 z-controls"
+                            :data-state="gone.current ? 'current' : undefined"
+                            :style="{ left: `${gone.percent}%` }"
+                            aria-hidden="true"
+                        ></div>
                     </template>
                 </LaneTrack>
 
-                <!-- The frame: the CSS of the moment at the playhead, in the
-                     editor's inks. Resting on a stop it is that stop's rule as
-                     value.js parsed it; between stops it is what keyframes.js
-                     computes. One line per animated property, so its box holds
-                     its height between the two. -->
-                <div
-                    v-if="frame.lines.length > 0"
-                    class="timeline-frame text-mono-small tabular-nums w-full"
-                    data-register="code"
-                    data-timeline-frame
-                    role="region"
-                    tabindex="0"
-                    aria-label="The frame at the playhead"
-                >
-                    <div
-                        v-for="(line, i) in frameLines"
-                        :key="i"
-                        :class="{ 'timeline-frame-decl': i > 0 && i < frameLines.length - 1 }"
-                    ><span
-                        v-for="(token, j) in line"
-                        :key="j"
-                        :style="token.ink ? { color: CODE_INK[token.ink] } : undefined"
-                        >{{ token.text }}</span
-                    ></div>
-                </div>
+                <!-- The frame: the CSS of the moment at the playhead. Resting on
+                     a stop it is that stop's rule as value.js parsed it; between
+                     stops it is what keyframes.js computes. -->
+                <TimelineFrame v-if="frame.lines.length > 0" :words="frameWords" :reserve="reserveWords" />
                 <p v-else-if="stops.length === 0" class="text-caption text-muted-foreground">No keyframes.</p>
             </ConfiguratorLayer>
         </CardContent>
@@ -131,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, ref, toRef, watch } from "vue";
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import { useDebounceFn } from "@vueuse/core";
 import { Copy, DiamondMinus, DiamondPlus } from "@lucide/vue";
 import { CardContent } from "@mkbabb/glass-ui";
@@ -145,12 +138,21 @@ import { copyWithToast } from "@composables/copyWithToast";
 import { useThrottledReadout } from "@composables/useThrottledReadout";
 import { PROGRESS_READOUT_HZ } from "@utils/rafConstants";
 import LaneTrack, { type LaneTrackBeginDrag, type LaneTrackTick } from "./components/LaneTrack.vue";
-import { CODE_INK, tokenizeCSS, type CodeToken } from "../keyframes/utils/codeTokens";
+import TimelineFrame from "./components/TimelineFrame.vue";
+import { tokenizeCSS, type CodeToken } from "../keyframes/utils/codeTokens";
 import { useKeyframesState } from "../keyframes/composables/useKeyframesState";
 import { useKeyframesParsing } from "../keyframes/composables/useKeyframesParsing";
 import { useAnimationSync } from "../pane/channel-controls/composables/useAnimationSync";
+import { useClockGlide } from "./composables/useClockGlide";
+import { prefersReducedMotion, useFadeThrough } from "./composables/useFadeThrough";
 import { usePaneShown } from "../pane/composables/usePaneShown";
-import { frameCSS, useChannelTimeline, type ChannelStop } from "./composables/useChannelTimeline";
+import {
+    frameCSS,
+    frameReserve,
+    useChannelTimeline,
+    valueWords,
+    type ChannelStop,
+} from "./composables/useChannelTimeline";
 
 const props = defineProps<{
     /** The channel: its stops, its clock, and what a seek moves. */
@@ -189,7 +191,10 @@ const timeline = useChannelTimeline(animation, {
         emit("keyframesUpdate", { animation: anim });
         void reprojectSoon();
         repaint();
+        refreshReserveSoon();
     },
+    onBlendFrame: () => repaint(),
+    swapUnseen: (swap) => prefersReducedMotion() && fade.fadeThrough(swap),
 });
 const { stops } = timeline;
 
@@ -221,6 +226,36 @@ const seekTo = (p: number) => {
 const repaint = () => {
     if (!props.playing) seekTo(progress.value);
 };
+/** The held playhead an edit blends its pose at; none while playing. */
+const heldAt = (): number | null => (props.playing ? null : Math.min(END, progress.value));
+
+// ── The walk to a stop ──────────────────────────────────────────────────────
+// The clock exactly as it stands (the walk reads it each frame), and how fast
+// it was moving at the press (the walk leaves at that speed).
+const clockNow = () => {
+    const d = duration();
+    return d > 0 ? Math.min(1, Math.max(0, props.animation.effectiveT / d)) : 0;
+};
+const glide = useClockGlide({ read: clockNow, seek: seekTo });
+// Under reduced motion the element travels nowhere: it fades out, takes the
+// new pose unseen, and fades back in.
+const fade = useFadeThrough(() => props.animation.targets ?? []);
+/** The playing clock's speed (progress per ms): one loop per duration, run
+ *  backwards on a reversed iteration. */
+const loopSpeed = () => {
+    const d = duration();
+    return d > 0 ? (props.animation.reversed ? -1 : 1) / d : 0;
+};
+// Play takes the clock back: a walk or a blend in flight ends where it stands.
+watch(
+    () => props.playing,
+    (playing) => {
+        if (!playing) return;
+        glide.cancel();
+        fade.drop();
+        timeline.settle();
+    },
+);
 
 // ── The frame (a readout: live while playing, a few times a second) ─────────
 const frameProgress = ref(progress.value);
@@ -234,12 +269,14 @@ watch(
     () => readout.reconcile(performance.now(), () => (frameProgress.value = progress.value)),
 );
 const frame = computed(() => timeline.frameAt(frameProgress.value, !props.playing));
+/** The frame's CSS text: the rows below follow it only when it changes. */
+const frameText = computed(() => frameCSS(frame.value));
 /** The frame's CSS in the editor's inks, one row per line; a declaration's
  *  own indent is the row's (a long value wraps under its value, never under
  *  the property). */
 const frameLines = computed<CodeToken[][]>(() => {
     const lines: CodeToken[][] = [[]];
-    for (const token of tokenizeCSS(frameCSS(frame.value))) {
+    for (const token of tokenizeCSS(frameText.value)) {
         token.text.split("\n").forEach((part, i) => {
             if (i > 0) lines.push([]);
             const line = lines[lines.length - 1]!;
@@ -251,24 +288,126 @@ const frameLines = computed<CodeToken[][]>(() => {
     for (const token of lines[0] ?? []) if (token.ink === "number") token.ink = "stop";
     return lines;
 });
+/** Each row in words: the tokens between the spaces outside parentheses (the
+ *  reserve's words, `valueWords`, split the same text the same way). */
+const frameWords = computed<CodeToken[][][]>(() =>
+    frameLines.value.map((line) => {
+        const words: CodeToken[][] = [];
+        let word: CodeToken[] = [];
+        let depth = 0;
+        for (const token of line) {
+            if (token.ink === null && depth === 0) {
+                if (word.length) words.push(word);
+                word = [];
+                continue;
+            }
+            word.push(token);
+            for (const ch of token.text) depth = Math.max(0, depth + (ch === "(" ? 1 : ch === ")" ? -1 : 0));
+        }
+        if (word.length) words.push(word);
+        return words;
+    }),
+);
 
-/** The stop the playhead rests on (paused there), if any. */
+// The reserve: read at mount, then once per recompile, never per frame of a
+// drag or a blend (the end of either is a commit). After an edit it is read
+// when the page is idle, off the press's own frame: the old reserve holds
+// meanwhile, and a new height eases in.
+const reserveWords = shallowRef<string[][][]>([]);
+const refreshReserve = () => {
+    reserveSoon = 0;
+    reserveWords.value = frameReserve(props.animation, stops.value).map((layer) =>
+        frameCSS(layer)
+            .split("\n")
+            .map((line) => valueWords(line)),
+    );
+};
+let reserveSoon = 0;
+const refreshReserveSoon = () => {
+    if (reserveSoon) return;
+    reserveSoon =
+        typeof requestIdleCallback === "function"
+            ? requestIdleCallback(refreshReserve, { timeout: 250 })
+            : window.setTimeout(refreshReserve, 50);
+};
+onBeforeUnmount(() => {
+    if (!reserveSoon) return;
+    if (typeof cancelIdleCallback === "function") cancelIdleCallback(reserveSoon);
+    else window.clearTimeout(reserveSoon);
+});
+const trackRef = useTemplateRef<{ hostEl: HTMLElement | null }>("trackRef");
+
+// ── A stop's coming and going ───────────────────────────────────────────────
+/** The stops there when the pane opened: they are simply there; any later one
+ *  fades in. */
+const openedWith = new Set(stops.value.map((s) => s.id));
+const bornIds = computed(() => new Set(stops.value.filter((s) => !openedWith.has(s.id)).map((s) => s.id)));
+/** Stops that just left, drawn where they stood while they fade out. */
+const leaving = shallowRef<Array<{ id: number; percent: number; current: boolean }>>([]);
+const GONE_MS = 160;
+const goneTimers = new Set<number>();
+watch(stops, (next, prev) => {
+    const kept = new Set(next.map((s) => s.id));
+    const gone = prev.filter((s) => !kept.has(s.id));
+    if (gone.length === 0) return;
+    const ids = new Set(gone.map((s) => s.id));
+    leaving.value = [
+        ...leaving.value.filter((g) => !ids.has(g.id)),
+        ...gone.map((s) => ({ id: s.id, percent: s.percent, current: restingId.value === s.id })),
+    ];
+    const timer = window.setTimeout(() => {
+        goneTimers.delete(timer);
+        leaving.value = leaving.value.filter((g) => !ids.has(g.id));
+    }, GONE_MS);
+    goneTimers.add(timer);
+});
+onBeforeUnmount(() => goneTimers.forEach((t) => window.clearTimeout(t)));
+
+/** The stop the playhead rests on (paused there), if any; while the clock
+ *  walks to a stop, that stop (it answers the press at once). */
+const goingTo = ref<number | null>(null);
 const restingId = computed(() =>
-    props.playing ? null : (timeline.restingStop(progress.value)?.id ?? null),
+    props.playing ? null : (goingTo.value ?? timeline.restingStop(progress.value)?.id ?? null),
 );
 
 // ── The track ───────────────────────────────────────────────────────────────
 const TICKS: LaneTrackTick[] = [0, 25, 50, 75, 100].map((t) => ({ key: t, at: t, label: `${t}%` }));
 
-const onScrubStart = () => emit("scrubStart");
+/** Any hand on the clock ends a walk or a blend in flight where it stands. */
+const takeClock = () => {
+    glide.cancel();
+    fade.drop();
+    goingTo.value = null;
+    timeline.settle();
+};
+const onScrubStart = () => {
+    takeClock();
+    emit("scrubStart");
+};
 const onScrub = (percent: number) => seekTo(percent / 100);
 const onScrubEnd = () => emit("scrubEnd");
 
-/** Go to a stop: the scene holds there and the element takes its pose. */
+/** Go to a stop: the scene holds there, and the clock walks to it (leaving at
+ *  the speed it had), so the element turns into the stop's pose. Under
+ *  reduced motion it fades out, and back in on the stop. */
 const goTo = (stop: ChannelStop) => {
+    const v0 = props.playing ? loopSpeed() : 0;
     if (props.playing) machine.dispatch({ type: "PAUSE" });
-    seekTo(stop.percent / 100);
+    timeline.settle();
+    glide.cancel();
+    goingTo.value = stop.id;
+    const to = Math.min(END, stop.percent / 100);
+    const arrived = () => (goingTo.value = null);
+    if (prefersReducedMotion()) {
+        // already there: nothing to hide
+        if (!props.playing && Math.abs(clockNow() - to) < 1e-6) return arrived();
+        if (fade.fadeThrough(() => (seekTo(to), arrived()))) return;
+    }
+    glide.glideTo(to, v0, arrived);
 };
+watch(glide.target, (to) => {
+    if (to === null) goingTo.value = null;
+});
 
 /** The stop being dragged, drawn at the finger before the recompile lands. */
 const dragAt = ref<{ id: number; percent: number } | null>(null);
@@ -282,16 +421,18 @@ const onStopPointerDown = (event: PointerEvent, stop: ChannelStop, beginDrag: La
         move: (value) => {
             if (!session) {
                 if (Math.abs(value - (pressed ?? value)) < TAP_SLOP) return;
+                takeClock();
                 session = timeline.beginMove();
             }
             const at = session.to(stop.id, value - grab);
             dragAt.value = { id: stop.id, percent: at };
             repaint();
         },
-        end: () => {
+        end: (cancelled) => {
             dragAt.value = null;
             if (session) session.end();
-            else goTo(stop);
+            // a swipe across the band that began on a stop is the page's scroll
+            else if (!cancelled) goTo(stop);
         },
     });
     if (pressed !== null) grab = pressed - stop.percent;
@@ -311,9 +452,20 @@ const onStopKeydown = (event: KeyboardEvent, stop: ChannelStop) => {
     } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         event.stopPropagation();
-        removeStop(stop.id);
+        // focus stays on the track: the next stop, else the one before, else the band
+        const list = stops.value;
+        const i = list.findIndex((s) => s.id === stop.id);
+        const neighbour = list[i + 1] ?? list[i - 1];
+        if (!removeStop(stop.id)) return;
+        void nextTick(() => {
+            const root = trackHost();
+            const next = neighbour && root?.querySelector<HTMLElement>(`[data-stop-id="${neighbour.id}"]`);
+            (next || root)?.focus();
+        });
     }
 };
+/** The track's scrub host (the band). */
+const trackHost = () => trackRef.value?.hostEl ?? null;
 
 // ── The verbs ───────────────────────────────────────────────────────────────
 const canAdd = computed(() => {
@@ -330,13 +482,27 @@ const addAtPlayhead = () => {
     if (stop && !props.playing) seekTo(stop.percent / 100);
 };
 
-const removeStop = (id: number) => {
+/** Remove a stop; its toast's Undo brings back that stop, whatever edit came
+ *  after it. Reports whether it went. */
+const removeStop = (id: number): boolean => {
     const stop = stops.value.find((s) => s.id === id);
-    if (!stop || !timeline.remove(id)) return;
-    toast({
-        title: `Removed keyframe ${stop.selector}`,
-        action: h(ToastAction, { altText: "Undo remove", onClick: () => timeline.undo() }, () => "Undo"),
-    });
+    const removal = stop ? timeline.remove(id, heldAt()) : null;
+    if (!stop || !removal) return false;
+    // The stop leaving answers the press; the toast mounts two frames on, so
+    // its mount and the recompile never share one frame (a phone's budget).
+    requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+            toast({
+                title: `Removed keyframe ${stop.selector}`,
+                action: h(
+                    ToastAction,
+                    { altText: "Undo remove", onClick: () => void timeline.restore(removal, heldAt()) },
+                    () => "Undo",
+                ),
+            }),
+        ),
+    );
+    return true;
 };
 
 /** Remove the stop the playhead rests on (the dock's verb and Delete). */
@@ -356,11 +522,16 @@ onMounted(() => {
     ribbonHost.value = document.getElementById("timeline-ribbon-target") !== null;
 });
 
+// The reserve follows the channel: at mount, and on a recompile made elsewhere
+// (the Keyframes sheet's buffer).
+refreshReserve();
+watch(() => channel.keyframesText, refreshReserveSoon);
+
 // The channel commands the keyboard binds (Delete, Mod+Z, Mod+Shift+Z).
 defineExpose({
     removeSelectedKeyframe,
-    undo: () => void timeline.undo(),
-    redo: () => void timeline.redo(),
+    undo: () => void timeline.undo(heldAt()),
+    redo: () => void timeline.redo(heldAt()),
 });
 </script>
 
@@ -393,6 +564,43 @@ defineExpose({
 .timeline-stop:hover {
     border-color: var(--primary);
 }
+/* A stop born after the pane opened comes in from four fifths of its size; one
+   that left fades out where it stood, in six tenths of the time, inert. */
+.timeline-stop[data-born] {
+    animation: timeline-stop-in var(--duration-fast) var(--ease-standard) backwards;
+}
+.timeline-stop-gone {
+    width: var(--timeline-diamond);
+    height: var(--timeline-diamond);
+    translate: -50% -50%;
+    rotate: 45deg;
+    border-radius: 0.2rem;
+    border: 2px solid color-mix(in oklab, var(--foreground) 50%, transparent);
+    background: var(--background);
+    pointer-events: none;
+    animation: timeline-stop-out calc(var(--duration-fast) * 0.6) var(--ease-standard) forwards;
+}
+.timeline-stop-gone[data-state="current"] {
+    background: var(--primary);
+    border-color: var(--primary);
+    scale: 1.25;
+}
+@keyframes timeline-stop-in {
+    from {
+        opacity: 0;
+        scale: 0.8;
+    }
+}
+@keyframes timeline-stop-out {
+    to {
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .timeline-stop-gone[data-state="current"] {
+        scale: 1;
+    }
+}
 .timeline-stop[data-state="current"] {
     background: var(--primary);
     border-color: var(--primary);
@@ -411,24 +619,11 @@ defineExpose({
     height: var(--timeline-hit);
     transform: translate(-50%, -50%) rotate(-45deg);
 }
-/* Reduced motion: the current stop is told by its fill, which fades; it does
-   not grow. */
+/* Reduced motion: the current stop is told by its fill and does not grow (the
+   fill's change rides glass's reduced-motion clock). */
 @media (prefers-reduced-motion: reduce) {
     .timeline-stop[data-state="current"] {
         scale: 1;
     }
-}
-.timeline-frame {
-    /* Nothing scrolls sideways: a long value wraps at its own spaces. */
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding: 0.75rem;
-    border-radius: var(--radius-field);
-    background: color-mix(in oklab, var(--muted) 60%, transparent);
-}
-/* A declaration sits two characters in; its wrapped value hangs two more. */
-.timeline-frame-decl {
-    padding-inline-start: 4ch;
-    text-indent: -2ch;
 }
 </style>

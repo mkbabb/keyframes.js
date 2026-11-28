@@ -43,7 +43,9 @@ await warmKfEngine();
 const { PANE_SHOWN_KEY } = await import("@components/instrument/pane/composables/usePaneShown");
 const { useSceneMachine } = await import("@state");
 const KeyframeTimeline = (await import("../../../demo/components/instrument/timeline/KeyframeTimeline.vue")).default;
-const { tidyNumbers } = await import("../../../demo/components/instrument/timeline/composables/useChannelTimeline");
+const { tidyNumbers, frameReserve, stopsOf, valueWords } = await import(
+    "../../../demo/components/instrument/timeline/composables/useChannelTimeline"
+);
 
 const CSS = `@keyframes spin {
     0% { transform: rotateX(0deg); background-color: rgb(255 0 0); }
@@ -53,12 +55,12 @@ const CSS = `@keyframes spin {
 
 let serial = 0;
 /** A real channel over a real element: what the scene hands the pane. */
-const channel = (css = CSS) => {
+const channel = (css = CSS, options: Record<string, unknown> = {}) => {
     const target = document.createElement("div");
     target.className = "subject-under-test";
     document.body.appendChild(target);
     const { CSSKeyframesAnimation } = kfEngine();
-    const animation = markRaw(new CSSKeyframesAnimation({ duration: 1000 } as never, target).fromString(css));
+    const animation = markRaw(new CSSKeyframesAnimation({ duration: 1000, ...options } as never, target).fromString(css));
     animation.name = `Spin${serial}`;
     animation.superKey = `timeline-test-${serial++}`;
     return { animation, target };
@@ -282,6 +284,8 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         press(mid, "pointerdown", 50);
         press(host, "pointerup", 50);
         expect(dispatch).toHaveBeenCalledWith({ type: "PAUSE" });
+        // the clock walks there (see (15)) and lands on the stop exactly
+        await frames(40);
         expect(m.seeks.at(-1)).toBe(500);
         expect(starts(m.ch), "a tap moves nothing").toEqual([0, 50, 100]);
 
@@ -290,6 +294,7 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         const end = stopEls(m)[2]!.element;
         press(end, "pointerdown", 100);
         press(host, "pointerup", 100);
+        await frames(40);
         expect(m.seeks.at(-1)).toBeLessThan(1000);
         expect(m.seeks.at(-1)).toBeGreaterThan(999.8);
     });
@@ -315,6 +320,8 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         expect(verb(m, "remove").attributes("aria-disabled")).toBeUndefined();
         await verb(m, "remove").trigger("click");
         expect(starts(m.ch)).toEqual([0, 50, 100]);
+        // the toast mounts off the press's frame
+        await frames(2);
         expect(toasts.at(-1)?.title).toBe("Removed keyframe 25%");
         expect(toasts.at(-1)?.action, "the toast carries Undo").toBeDefined();
 
@@ -349,8 +356,11 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         await mid().trigger("keydown", { key: "ArrowLeft", shiftKey: true });
         expect(starts(m.ch)).toEqual([0, 41, 100]);
         await mid().trigger("keydown", { key: "Enter" });
+        await frames(40);
         expect(m.seeks.at(-1)).toBe(410);
         await mid().trigger("keydown", { key: "Delete" });
+        // the pose at the held playhead blends out over a few frames (see (17))
+        await frames(30);
         expect(starts(m.ch)).toEqual([0, 100]);
         // the track itself is the one scrub: Shift+arrow is its page step
         m.ch.animation.t = 400;
@@ -395,6 +405,7 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         mountTimeline({ ch, playing: true, shown });
         await nextTick();
         const atMount = reads;
+        expect(atMount, "once at mount, never a loop's worth").toBeLessThanOrEqual(1);
         await frames(10);
         expect(reads).toBe(atMount);
 
@@ -455,5 +466,324 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         expect(tidyNumbers("-0.0000123")).toBe("0");
         expect(tidyNumbers("rotateX(133.91845deg)")).toBe("rotateX(133.9deg)");
         expect(tidyNumbers("#52e898"), "a hex colour is not a number").toBe("#52e898");
+    });
+});
+
+/** A channel whose middle stop is off the line between its neighbours, so
+ *  removing it changes the pose at its place (90° there, 180° without it). */
+const BENT = `@keyframes bent {
+    0% { transform: rotateX(0deg); }
+    50% { transform: rotateX(90deg); }
+    100% { transform: rotateX(360deg); }
+}`;
+const linear = (css: string) => channel(css, { timingFunction: "linear" });
+/** The angle the channel paints at `p` (the pose a held playhead shows). */
+const angleAt = (ch: Ch, p: number) =>
+    Number(/rotateX\((-?[\d.e-]+)deg\)/.exec(String((ch.animation.at(p) as Record<string, string>).transform))![1]);
+/** Each step of a walk, as a share of its whole travel. */
+const shares = (path: number[], travel: number) => path.slice(1).map((v, i) => Math.abs(v - path[i]!) / travel);
+
+describe("nothing teleports: a press on a keyframe walks, an edit blends (review, blocker 3)", () => {
+    it("(15) a tap on a stop while paused walks the clock there, and the stop answers at once", async () => {
+        const m = mountTimeline();
+        await nextTick();
+        const { host } = layOut(m.w.element);
+        press(stopEls(m)[1]!.element, "pointerdown", 50);
+        press(host, "pointerup", 50);
+        await nextTick();
+        expect(stopEls(m)[1]!.attributes("data-state"), "the stop is current from the press").toBe("current");
+        await frames(40);
+        const walk = [0, ...m.seeks];
+        expect(walk.at(-1)).toBe(500);
+        expect(m.seeks.length, "a walk, not a jump: five frames or more").toBeGreaterThanOrEqual(5);
+        expect(Math.max(...shares(walk, 500)), "no frame covers two fifths of the way").toBeLessThanOrEqual(0.4);
+        expect(walk.every((v, i) => i === 0 || v >= walk[i - 1]!), "it never turns back").toBe(true);
+        expect(stopEls(m)[1]!.attributes("data-state")).toBe("current");
+    });
+
+    it("(16) a tap while playing leaves at the loop's speed: it carries on a moment, then settles on the stop", async () => {
+        const m = mountTimeline({ playing: true });
+        await nextTick();
+        const { host } = layOut(m.w.element);
+        m.ch.animation.t = 600;
+        await frames(2);
+        press(stopEls(m)[1]!.element, "pointerdown", 50);
+        press(host, "pointerup", 50);
+        await frames(40);
+        expect(m.seeks[0], "the first frame goes on the way the loop was going").toBeGreaterThan(600);
+        expect(m.seeks.at(-1)).toBe(500);
+        const walk = [600, ...m.seeks];
+        expect(Math.max(...walk.slice(1).map((v, i) => Math.abs(v - walk[i]!))), "no frame jumps").toBeLessThan(45);
+    });
+
+    it("(17) Remove on the stop the playhead rests on blends the pose, then the stop is gone", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        expect(angleAt(m.ch, 0.5)).toBe(90);
+        const updates = m.updates;
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        expect(stopEls(m).map((s) => s.attributes("aria-valuetext")), "the stop leaves the track at once").toEqual(["0%", "100%"]);
+        expect(angleAt(m.ch, 0.5), "but the pose does not jump").toBe(90);
+        const path = [90];
+        for (let i = 0; i < 30; i++) {
+            await frames(1);
+            path.push(angleAt(m.ch, 0.5));
+        }
+        expect(path.at(-1)).toBe(180);
+        expect(path.filter((v, i) => i > 0 && v !== path[i - 1]).length, "five frames or more").toBeGreaterThanOrEqual(5);
+        expect(Math.max(...shares(path, 90)), "no frame covers two fifths of the way").toBeLessThanOrEqual(0.4);
+        expect(starts(m.ch)).toEqual([0, 100]);
+        expect(m.updates - updates, "one commit, at its end").toBe(1);
+        expect(m.seeks.at(-1), "the held playhead was re-posed in place").toBe(500);
+    });
+
+    it("(18) Undo blends back, and the restored stop holds its own declared value", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await frames(30);
+        expect(angleAt(m.ch, 0.5)).toBe(180);
+        const tl = m.w.findComponent(KeyframeTimeline).vm as unknown as { undo: () => void };
+        tl.undo();
+        await nextTick();
+        expect(starts(m.ch)).toEqual([0, 50, 100]);
+        expect(angleAt(m.ch, 0.5), "the pose does not jump back").toBe(180);
+        const path = [180];
+        for (let i = 0; i < 30; i++) {
+            await frames(1);
+            path.push(angleAt(m.ch, 0.5));
+        }
+        expect(path.at(-1)).toBe(90);
+        expect(Math.max(...shares(path, 90))).toBeLessThanOrEqual(0.4);
+        expect(frameText(m)).toContain("50% {");
+        expect(frameText(m)).toContain("transform: rotateX(90deg);");
+    });
+
+    it("(19) the toast's Undo brings back the stop it names, though another edit came after", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await frames(30);
+        const named = toasts.at(-1)!;
+        expect(named.title).toBe("Removed keyframe 50%");
+        // another edit: the end stop moves in by one
+        await stopEls(m)[1]!.trigger("keydown", { key: "ArrowLeft" });
+        expect(starts(m.ch)).toEqual([0, 99]);
+        (named.action as { props: { onClick: () => void } }).props.onClick();
+        await frames(30);
+        expect(starts(m.ch), "the 50% stop is back, and the later move stands").toEqual([0, 50, 99]);
+        expect(m.ch.animation.templateFrames[1]!.vars.transform).toBeDefined();
+    });
+
+    it("(24) a stop comes and goes by fading where it stands, never in one frame", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        expect(m.w.findAll(".timeline-stop[data-born]"), "the stops the pane opened with are simply there").toHaveLength(0);
+        await restAt(m, 25);
+        await verb(m, "add").trigger("click");
+        await nextTick();
+        const added = stopEls(m).find((s) => s.attributes("aria-valuetext") === "25%")!;
+        expect(added.attributes("data-born"), "the new stop fades in").toBe("");
+        await frames(4);
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        const gone = m.w.findAll(".timeline-stop-gone");
+        expect(gone, "the removed stop fades out where it stood").toHaveLength(1);
+        expect(gone[0]!.attributes("style")).toContain("left: 50%");
+        expect(gone[0]!.attributes("aria-hidden"), "inert, and no longer a stop").toBe("true");
+        expect(stopEls(m).map((s) => s.attributes("aria-valuetext"))).toEqual(["0%", "25%", "100%"]);
+        await new Promise((r) => setTimeout(r, 250));
+        expect(m.w.findAll(".timeline-stop-gone")).toHaveLength(0);
+    });
+
+    it("(20) after Delete by key, focus moves to the next stop, not to the page", async () => {
+        const m = mountTimeline();
+        await nextTick();
+        const mid = stopEls(m)[1]!.element;
+        mid.focus();
+        await stopEls(m)[1]!.trigger("keydown", { key: "Delete" });
+        await frames(2);
+        const last = stopEls(m).at(-1)!.element;
+        expect(document.activeElement).toBe(last);
+    });
+});
+
+describe("reduced motion: the element fades, it never travels and never cuts (owner's motion law)", () => {
+    /** The fades asked of the channel's element, each finished by hand. */
+    let fades: Array<{ el: Element; keyframes: Keyframe[]; finish: () => void }> = [];
+    beforeEach(() => {
+        fades = [];
+        vi.stubGlobal("matchMedia", (query: string) => ({
+            matches: query.includes("prefers-reduced-motion: reduce"),
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            addListener: () => {},
+            removeListener: () => {},
+            dispatchEvent: () => false,
+        }));
+        // jsdom has no Web Animations: a fade is recorded, and finished by hand
+        Object.defineProperty(HTMLElement.prototype, "animate", {
+            configurable: true,
+            writable: true,
+            value: function (this: HTMLElement, keyframes: Keyframe[]) {
+                let finish = () => {};
+                const finished = new Promise<void>((r) => (finish = r));
+                fades.push({ el: this, keyframes, finish });
+                return { finished, cancel: () => {} } as unknown as Animation;
+            },
+        });
+    });
+    afterEach(() => {
+        delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    });
+    const opacities = (k: Keyframe[]) => k.map((f) => Number(f.opacity));
+
+    it("(26) a tap on a stop fades the element out, seats the clock on the stop unseen, and fades it in", async () => {
+        const m = mountTimeline();
+        await nextTick();
+        const { host } = layOut(m.w.element);
+        press(stopEls(m)[1]!.element, "pointerdown", 50);
+        press(host, "pointerup", 50);
+        await nextTick();
+        expect(stopEls(m)[1]!.attributes("data-state"), "the stop answers the press").toBe("current");
+        expect(fades).toHaveLength(1);
+        expect(fades[0]!.el, "the channel's own element fades").toBe(m.ch.target);
+        expect(opacities(fades[0]!.keyframes)).toEqual([1, 0]);
+        await frames(30);
+        expect(m.seeks, "no walk: the clock waits while the element is seen").toEqual([]);
+        fades[0]!.finish();
+        await nextTick();
+        await nextTick();
+        expect(m.seeks, "one seat, on the stop, unseen").toEqual([500]);
+        expect(fades).toHaveLength(2);
+        expect(opacities(fades[1]!.keyframes), "and back in").toEqual([0, 1]);
+        await frames(30);
+        expect(m.seeks).toEqual([500]);
+    });
+
+    it("(27) Remove holds the old pose until the element is unseen, then the new one is there", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        expect(angleAt(m.ch, 0.5)).toBe(90);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        expect(stopEls(m).map((s) => s.attributes("aria-valuetext")), "the stop leaves the track at once").toEqual(["0%", "100%"]);
+        const path = [angleAt(m.ch, 0.5)];
+        for (let i = 0; i < 20; i++) {
+            await frames(1);
+            path.push(angleAt(m.ch, 0.5));
+        }
+        expect(new Set(path), "the old pose holds while the element is seen").toEqual(new Set([90]));
+        const fade = fades.find((f) => f.el === m.ch.target)!;
+        expect(opacities(fade.keyframes)).toEqual([1, 0]);
+        fade.finish();
+        await nextTick();
+        await nextTick();
+        expect(angleAt(m.ch, 0.5), "the new pose, unseen").toBe(180);
+        expect(starts(m.ch)).toEqual([0, 100]);
+        expect(opacities(fades.at(-1)!.keyframes), "and back in").toEqual([0, 1]);
+    });
+});
+
+describe("a swipe scrolls unless the band was tapped first (review, should-fix 6)", () => {
+    it("(25) a finger's swipe across the band moves nothing; along it, it scrubs; lifted where it landed, it seeks", async () => {
+        const m = mountTimeline();
+        await nextTick();
+        const { host } = layOut(m.w.element);
+        const finger = (el: Element, type: string, percent: number, y: number, pointerId: number) =>
+            el.dispatchEvent(
+                new PointerEvent(type, { clientX: xAt(percent), clientY: y, pointerId, pointerType: "touch", bubbles: true, isPrimary: true, button: 0 }),
+            );
+        // across: the page takes it (the browser cancels the pointer)
+        finger(host, "pointerdown", 30, 24, 3);
+        finger(host, "pointermove", 30.5, 40, 3);
+        finger(host, "pointercancel", 30.5, 60, 3);
+        expect(m.seeks, "a swipe across the band seeks nothing").toEqual([]);
+        expect(m.events).toEqual([]);
+        // along: it scrubs from where the finger is (the row the finger landed
+        // on gives up its hold as the host takes the pointer: not an end)
+        const row = host.querySelector(".lane-track-row")!;
+        finger(row, "pointerdown", 30, 24, 4);
+        finger(host, "pointermove", 40, 25, 4);
+        finger(row, "lostpointercapture", 40, 25, 4);
+        finger(host, "pointermove", 50, 25, 4);
+        finger(host, "pointerup", 50, 25, 4);
+        expect(m.events).toEqual(["scrubStart", "scrubEnd"]);
+        expect(m.seeks).toEqual([400, 500]);
+        // a tap seeks where it landed
+        finger(host, "pointerdown", 70, 24, 5);
+        finger(host, "pointerup", 70, 24, 5);
+        expect(m.seeks.at(-1)).toBe(700);
+        // a swipe across that began on a stop is not a tap on the stop
+        finger(stopEls(m)[1]!.element, "pointerdown", 50, 24, 6);
+        finger(host, "pointercancel", 50, 70, 6);
+        await frames(30);
+        expect(m.seeks.at(-1), "no walk to the stop").toBe(700);
+    });
+});
+
+describe("the frame's height holds (review, blocker 1)", () => {
+    const VAR = `@keyframes rot {
+        0% { transform: rotateX(0deg) rotateY(0turn); background-color: rgb(255 0 0); }
+        100% { transform: rotateX(var(--rotationX)) rotateY(1turn); background-color: oklch(70% 0.1 200); }
+    }`;
+
+    it("(21) a function, a var() or a colour is one word: the frame never breaks a line inside one", () => {
+        expect(valueWords("rotateX(var(--rotationX)) rotateY(1turn)")).toEqual(["rotateX(var(--rotationX))", "rotateY(1turn)"]);
+        expect(valueWords("oklch(66.21% 0.2112 294.4deg)")).toEqual(["oklch(66.21% 0.2112 294.4deg)"]);
+    });
+
+    /** The cube's way: the element carries the custom property its end stop reads. */
+    const varChannel = () => {
+        const ch = linear(VAR);
+        ch.target.style.setProperty("--rotationX", "360deg");
+        return ch;
+    };
+
+    it("(22) the reserve holds each line at its widest: every stop's rule and the moment across the loop", () => {
+        const { animation } = varChannel();
+        const stops = stopsOf(animation);
+        const layers = frameReserve(animation, stops);
+        // the stop's declared `var()` is wider than any computed degrees in
+        // its place, so it is what that place holds
+        const transforms = layers.map((l) => l.lines.find((x) => x.property === "transform")!.value);
+        expect(transforms.some((v) => v.includes("var(--rotationX)")), "the stop's own rule").toBe(true);
+        // a colour declared in one space and mixed in another holds both forms'
+        // widest words
+        const colours = layers.map((l) => l.lines.find((x) => x.property === "background-color")!.value);
+        for (let i = 0; i <= 100; i += 3) {
+            const moment = tidyNumbers(String((animation.at(i / 100) as Record<string, string>)["background-color"]));
+            const words = valueWords(moment);
+            const held = colours.map((c) => valueWords(c)).find((w) => w.length === words.length)!;
+            words.forEach((w, k) => expect(held[k]!.length).toBeGreaterThanOrEqual(w.length));
+        }
+        // each place holds its widest word across the loop: no moment is wider
+        for (let i = 0; i <= 100; i += 3) {
+            const moment = tidyNumbers(String((animation.at(i / 100) as Record<string, string>).transform));
+            const words = valueWords(moment);
+            const held = layers.map((l) => valueWords(l.lines.find((x) => x.property === "transform")!.value)).find((w) => w.length === words.length)!;
+            words.forEach((w, k) => expect(held[k]!.length).toBeGreaterThanOrEqual(w.length));
+        }
+    });
+
+    it("(23) the reserve lies unseen in the frame's own cell; the live rule's words are whole", async () => {
+        const m = mountTimeline({ ch: varChannel() });
+        await nextTick();
+        const reserve = m.w.findAll("[data-timeline-frame-reserve]");
+        expect(reserve.length).toBeGreaterThanOrEqual(1);
+        for (const r of reserve) expect(r.attributes("aria-hidden")).toBe("true");
+        // the live rule is outside the reserve, and AT reads only it
+        expect(m.w.find("[data-timeline-frame]").element.closest("[data-timeline-frame-reserve]")).toBeNull();
+        await restAt(m, 100);
+        const words = m.w.findAll("[data-timeline-frame] .timeline-frame-word").map((w) => w.text());
+        expect(words).toContain("rotateX(var(--rotationX))");
     });
 });
