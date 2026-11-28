@@ -18,13 +18,19 @@
  *     the hold to the width after it, centred on the dock, by translations
  *     alone (the compositor runs them through a long frame), while the
  *     plate's image stands still.
+ *   - Once the swap stands, each gliding dock's group is held where the
+ *     platform laid it: glass's fold narrows the box beneath a folding plate
+ *     when its morph ends, and where that falls inside the swap (390 at 4x)
+ *     the platform moved the group to the narrowed box's left edge and the
+ *     window stood 163 px aside until the swap ended. A swap that supersedes
+ *     one holds its own groups, never the last one's place.
  *   - The marks go when the swap ends.
  *
  * jsdom has no layout: each dock's box is stubbed (its painted rect and its
  * layout height), as the browser would read them.
  */
-import { afterEach, describe, expect, it } from "vitest";
-import { clearDockSwap, dockWidths, glideGeometry, markDockSwap } from "../../../demo/app/dock/dockSwap";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearDockSwap, dockWidths, glideGeometry, markDockSwap, pinDockGlides } from "../../../demo/app/dock/dockSwap";
 
 /** A dock as the components render it: its swap group, glass's dock, its active layer of seats. */
 function dock(name: string): { group: HTMLElement; glass: HTMLElement; layer: HTMLElement } {
@@ -182,6 +188,79 @@ describe("the dock-swap marks", () => {
         expect(windowAt(g, 1, 720 - 445 / 2)).toEqual({ width: 445, centre: 720 });
         expect(g.plate).toBe(56);
         expect(root.style.getPropertyValue("--kf-dock-span-transport-dock")).toBe("");
+    });
+});
+
+describe("the glide's place", () => {
+    /** The platform's place for each group (`::view-transition-group(name)`'s transform), and a running transition. */
+    function platform(at: Record<string, string>): void {
+        const real = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) => {
+            const name = /^::view-transition-group\((.+)\)$/.exec(pseudo ?? "")?.[1];
+            return name ? ({ transform: at[name] ?? "none" } as CSSStyleDeclaration) : real(el, pseudo);
+        });
+        const root = document.documentElement;
+        const matches = root.matches.bind(root);
+        vi.spyOn(root, "matches").mockImplementation((sel: string) => (sel === ":active-view-transition" ? true : matches(sel)));
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("holds a folding dock's group where the swap laid it, and lets it go when the swap ends", () => {
+        const top = dock("chrome-dock");
+        box(top.glass, 245, 60, 195);
+        box(top.group, 386, 66, 195);
+        top.glass.setAttribute("data-morphing", "");
+        const before = dockWidths();
+        top.glass.classList.add("collapsed");
+        markDockSwap(before);
+        const root = document.documentElement;
+        expect(root.dataset.dockFolds).toBe("chrome-dock");
+        platform({ "chrome-dock": "matrix(1, 0, 0, 1, 2, 12)" });
+        pinDockGlides();
+        expect(root.dataset.dockPinned).toBe("chrome-dock");
+        expect(root.style.getPropertyValue("--kf-dock-at-chrome-dock")).toBe("matrix(1, 0, 0, 1, 2, 12)");
+        clearDockSwap();
+        expect(root.dataset.dockPinned).toBeUndefined();
+        expect(root.style.getPropertyValue("--kf-dock-at-chrome-dock")).toBe("");
+    });
+
+    it("holds only gliding docks the platform has laid, and a swap that supersedes one drops its hold", () => {
+        const top = dock("chrome-dock");
+        const bottom = dock("transport-dock");
+        box(top.glass, 317, 56, 720);
+        box(top.group, 317, 62.9, 720);
+        box(bottom.glass, 56, 56, 720);
+        box(bottom.group, 56, 62.9, 720);
+        const before = dockWidths();
+        box(top.glass, 445, 56, 720);
+        box(top.group, 445, 62.9, 720);
+        markDockSwap(before);
+        const root = document.documentElement;
+        // An engine that reports no place for the group: the platform's place stands.
+        platform({});
+        pinDockGlides();
+        expect(root.dataset.dockPinned).toBeUndefined();
+        vi.restoreAllMocks();
+        platform({ "chrome-dock": "matrix(1, 0, 0, 1, 497.5, 12)", "transport-dock": "matrix(1, 0, 0, 1, 692, 800)" });
+        pinDockGlides();
+        // The transport's width held: it does not glide, so it is not held.
+        expect(root.dataset.dockPinned).toBe("chrome-dock");
+        // The next swap's update: the last swap's hold goes before this one stands.
+        markDockSwap(dockWidths());
+        expect(root.dataset.dockPinned).toBeUndefined();
+    });
+
+    it("holds nothing when no View Transition runs", () => {
+        const top = dock("chrome-dock");
+        box(top.glass, 317, 56, 720);
+        box(top.group, 317, 62.9, 720);
+        const before = dockWidths();
+        box(top.glass, 445, 56, 720);
+        box(top.group, 445, 62.9, 720);
+        markDockSwap(before);
+        pinDockGlides();
+        expect(document.documentElement.dataset.dockPinned).toBeUndefined();
     });
 });
 

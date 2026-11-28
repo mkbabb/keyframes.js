@@ -204,6 +204,20 @@ html[data-dock-glides~="transport-dock"]::view-transition-group(transport-dock) 
     animation: kf-dock-glide-group var(--vt-duration) var(--vt-ease) both;
 }
 
+/* The group stands where the swap laid it (@app/dock/dockSwap,
+   `pinDockGlides`): glass's fold narrows the box under a folding plate when
+   its morph ends, and where that falls inside the swap (a slow phone) the
+   platform moved the group to the narrowed box's left edge, carrying the
+   window, its legs unchanged, 163 px aside (390 at 4x, Play with the dock
+   open). Held, the window's centre is the dock's on every frame. */
+html[data-dock-pinned~="chrome-dock"]::view-transition-group(chrome-dock) {
+    transform: var(--kf-dock-at-chrome-dock);
+}
+
+html[data-dock-pinned~="transport-dock"]::view-transition-group(transport-dock) {
+    transform: var(--kf-dock-at-transport-dock);
+}
+
 /* The image-pair: the same clip, its right end the capsule's. */
 html[data-dock-glides~="chrome-dock"]::view-transition-image-pair(chrome-dock),
 html[data-dock-glides~="transport-dock"]::view-transition-image-pair(transport-dock) {

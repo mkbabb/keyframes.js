@@ -1,7 +1,7 @@
 import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
-import { clearDockSwap, dockWidths, markDockSwap } from "../dock/dockSwap";
+import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -135,6 +135,13 @@ export function useSceneTransition(opts: {
         }, { types: reduced ? [PAGE_TRANSITION] : ["lateral", PAGE_TRANSITION], respectReducedMotion: false });
         lastSwapBackend.value = backend;
         if (reduced && backend === "view-transition") void ready.then(fadeInPage);
+        // Each gliding dock's window stays where the swap laid it, though
+        // glass's fold narrows the box beneath it mid-swap (@app/dock/dockSwap).
+        if (!reduced && backend === "view-transition") {
+            void ready.then(() => {
+                if (gen === generation) pinDockGlides();
+            });
+        }
         finished.finally(() => {
             if (gen === generation) {
                 root.style.removeProperty("--route-direction");

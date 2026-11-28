@@ -522,6 +522,103 @@ test.describe("painted, through a long frame", () => {
     });
 });
 
+/** The dark runs (luma under 110) on row `y` of a PNG frame, `min` px or longer: [left, right] in px of the frame. */
+function inkRuns(png, y, min) {
+    const runs = [];
+    let a = -1;
+    for (let i = 0; i <= png.width; i++) {
+        const o = (png.width * y + i) * 4;
+        const dark = i < png.width && 0.2126 * png.data[o] + 0.7152 * png.data[o + 1] + 0.0722 * png.data[o + 2] < 110;
+        if (dark && a < 0) a = i;
+        if (!dark && a >= 0) {
+            if (i - a >= min) runs.push([a, i - 1]);
+            a = -1;
+        }
+    }
+    return runs;
+}
+
+test.describe("painted, on a slow phone", () => {
+    let gpu = null;
+    test.beforeAll(async () => {
+        gpu = await chromium.launch({ args: GPU });
+    });
+    test.afterAll(async () => {
+        await gpu?.close();
+    });
+
+    test("K-1. 390 at 4x CPU: Home's Play with the dock open: the folding plate's painted centre never moves", async () => {
+        const context = await gpu.newContext(CELLS["390"]);
+        try {
+            const page = await context.newPage();
+            const cdp = await context.newCDPSession(page);
+            await page.goto(at("/"));
+            await page.waitForSelector("[data-dock-theme]", { state: "attached", timeout: 20_000 });
+            await page.waitForTimeout(2500);
+            await openDock(page, true);
+            await page.addStyleTag({ content: INK_THE_PLATE });
+            const dock = await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox();
+            const centre = dock.x + dock.width / 2;
+            // Whether glass's morph ended while the swap still ran: the case
+            // this cell is for (at 1x the morph outlasts the swap).
+            await page.evaluate(() => {
+                window.__morphEndedInSwap = false;
+                let was = false;
+                const look = () => {
+                    const root = document.documentElement;
+                    const vt = root.matches(":active-view-transition");
+                    const morphing = document.querySelector('[data-dock-tether="top"] .glass-dock')?.hasAttribute("data-morphing") ?? false;
+                    if (vt && was && !morphing) window.__morphEndedInSwap = true;
+                    was = vt && morphing;
+                    requestAnimationFrame(look);
+                };
+                requestAnimationFrame(look);
+            });
+            const frames = [];
+            cdp.on("Page.screencastFrame", (f) => {
+                frames.push({ at: f.metadata.timestamp * 1000, data: f.data });
+                cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+            });
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+            await cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: 780, maxHeight: 1688 });
+            await page.waitForTimeout(300);
+            await page.locator('[aria-label="Play animation"]').first().tap();
+            await page.waitForFunction(() => location.hash.startsWith("#/cube"), null, { timeout: 20_000 });
+            await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"), null, { timeout: 20_000 });
+            await page.waitForTimeout(400);
+            await cdp.send("Page.stopScreencast");
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+            const ended = await page.evaluate(() => window.__morphEndedInSwap);
+            const after = await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox();
+            // The inked plate in each painted frame, read 6 px under its top
+            // (above its seats): the longest dark run on that row, wherever it
+            // stands, and its centre, in CSS px (a frame comes at the size the
+            // screencast chooses).
+            const painted = frames
+                .map((f) => {
+                    const png = PNG.sync.read(Buffer.from(f.data, "base64"));
+                    const scale = png.width / 390;
+                    const runs = inkRuns(png, Math.round((dock.y + 6) * scale), 12 * scale);
+                    const [a, b] = runs.sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0] ?? [];
+                    return a === undefined ? null : { at: f.at, w: (b - a + 1) / scale, c: (a + b + 1) / 2 / scale };
+                })
+                .filter(Boolean);
+            const t0 = painted[0]?.at ?? 0;
+            const trace = painted.map((f) => `${Math.round(f.at - t0)}:${f.w.toFixed(0)}@${f.c.toFixed(0)}`).join(" ");
+            expect(ended, `glass's morph ended inside the swap (the slow phone's case): ${trace}`).toBe(true);
+            expect(after.width, "the dock folded").toBeLessThan(dock.width / 2);
+            expect(painted.length, `frames painted while the swap ran: ${trace}`).toBeGreaterThanOrEqual(5);
+            expect(Math.max(...painted.map((f) => f.w)) - Math.min(...painted.map((f) => f.w)), `the plate folds as it is painted: ${trace}`).toBeGreaterThan(dock.width / 2);
+            // Its centre is the dock's on every painted frame: never thrown aside.
+            const moved = painted.filter((f) => Math.abs(f.c - centre) > 3);
+            expect(moved.map((f) => `${Math.round(f.at - t0)}: ${f.c.toFixed(1)}`), `painted centres off the dock's ${centre.toFixed(1)}: ${trace}`).toEqual([]);
+            expect(Math.abs(after.x + after.width / 2 - centre), "the folded dock's centre, after").toBeLessThanOrEqual(3);
+        } finally {
+            await context.close();
+        }
+    });
+});
+
 test.describe("under reduced motion, 390", () => {
     test.use(CELLS["390"]);
 

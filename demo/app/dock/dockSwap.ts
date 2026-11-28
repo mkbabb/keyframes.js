@@ -1,3 +1,5 @@
+import { viewTransitionRunning } from "@utils/viewTransition";
+
 /**
  * FORTY-SIXTH A (K-1) — which way each dock's width goes across a page change,
  * for the dock-swap look (@styles/dock-swap.css).
@@ -42,6 +44,19 @@
  * they leave is a capsule of width c(t), centred on the dock, gliding from
  * the width painted before the hold to the width after it. `glideGeometry`
  * gives the translations; the halo is a drop-shadow of that window.
+ *
+ * THE GLIDE STANDS WHERE IT BEGAN. The legs are written against the group's
+ * box as the update left it, and the platform lays the group at that box's
+ * left edge, frame by frame. A dock glass folds keeps its open box under the
+ * folding plate until its morph ends; where the morph ends inside the swap (a
+ * slow phone: 390 at 4x CPU, Play with the dock open), the box narrowed to the
+ * circle and the platform moved the group to the circle's left edge, so the
+ * window, its legs unchanged, stood 163 px to the right, cut by the screen's
+ * edge, until the swap ended and the live dock stood back in the middle
+ * (O60 judge). So once the swap's pseudo-elements stand, each gliding group's
+ * place is read and held for the swap (`pinDockGlides`): the window's centre
+ * is the dock's from the first frame to the last, whatever glass does to the
+ * box beneath it.
  *
  * Read before the swap (`dockWidths`) and after its DOM update (`markDockSwap`),
  * the marks stand on the root while the transition runs (`clearDockSwap`).
@@ -138,6 +153,8 @@ export function markDockSwap(before: DockWidths): void {
         for (const key of GLIDE_KEYS) root.style.setProperty(`--kf-dock-${key}-${name}`, `${values[key].toFixed(2)}px`);
     };
     const root = document.documentElement;
+    // A swap this one superseded may have held its groups: this one holds its own once it stands.
+    delete root.dataset.dockPinned;
     for (const [name, from] of before) {
         const to = after.get(name);
         if (!to) continue;
@@ -173,11 +190,33 @@ export function markDockSwap(before: DockWidths): void {
     }
 }
 
+/**
+ * Hold each gliding dock's group where the platform laid it as the swap's
+ * pseudo-elements came to stand (its `transform`, the box's place), so a box
+ * that changes beneath it mid-swap moves nothing painted. Called once the
+ * transition is ready; a group the platform has not laid (no pseudo-element,
+ * an engine that does not report it) keeps the platform's place.
+ */
+export function pinDockGlides(): void {
+    const root = document.documentElement;
+    if (!viewTransitionRunning()) return;
+    const pinned: string[] = [];
+    for (const name of root.dataset.dockGlides?.split(" ") ?? []) {
+        const at = getComputedStyle(root, `::view-transition-group(${name})`).transform;
+        if (!at || !at.startsWith("matrix")) continue;
+        root.style.setProperty(`--kf-dock-at-${name}`, at);
+        pinned.push(name);
+    }
+    if (pinned.length) root.dataset.dockPinned = pinned.join(" ");
+}
+
 export function clearDockSwap(): void {
     const root = document.documentElement;
     for (const key of MARKS) delete root.dataset[key];
+    delete root.dataset.dockPinned;
     for (const name of ["chrome-dock", "transport-dock"]) {
         for (const key of GLIDE_KEYS) root.style.removeProperty(`--kf-dock-${key}-${name}`);
+        root.style.removeProperty(`--kf-dock-at-${name}`);
     }
     for (const seat of document.querySelectorAll("[data-dock-trade]")) seat.removeAttribute("data-dock-trade");
 }
