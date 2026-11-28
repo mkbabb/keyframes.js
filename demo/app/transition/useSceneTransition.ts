@@ -2,6 +2,7 @@ import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
 import { clearDockSwap, dockWidths, markDockSwap } from "../dock/dockSwap";
+import { surfacesLeft } from "@utils/surfacesLeft";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -147,31 +148,19 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
  * KFA-26 / KFA-201 — no overlay that is mid-exit rides into the old-state
  * capture. A pick closes its Select in the same event that asks for the
  * switch; one frame later the closing content carries reka's
- * `data-state="closed"` and starts its exit animation.
+ * `data-state="closed"` and is leaving.
  *
- * LAST-TEN KF-16 — that exit now PLAYS OUT, and the swap waits for it. It
- * used to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
+ * LAST-TEN KF-16 — that exit PLAYS OUT, and the swap waits for it. It used
+ * to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
  * KF-P4), which removed the list at full opacity in the frame the swap began:
- * the one pick on the site whose list did not fade. The exit is glass's short
- * close (its `--duration-control`-class reveal-out), and the destination
- * chunk resolves beside it (`Promise.allSettled` in `runSceneSwitch`), so the
- * wait is the list's own fade and no more. An infinite animation is not an
- * exit and is left alone; a paused one cannot hold the swap (it is finished).
+ * the one pick on the site whose list did not fade. The wait is glass's own
+ * word that the leave is over (`leave-finished`, glass 11.1.1), where it used
+ * to read the exit's animations, and the destination chunk resolves beside it
+ * (`Promise.allSettled` in `runSceneSwitch`), so the wait is the list's own
+ * fade and no more.
  */
 async function settleClosingOverlays(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const exits: Promise<unknown>[] = [];
-    for (const a of document.getAnimations()) {
-        const target = (a.effect as KeyframeEffect | null)?.target;
-        if (
-            target instanceof Element &&
-            target.closest('[data-state="closed"]') !== null &&
-            a.effect?.getComputedTiming().endTime !== Infinity
-        ) {
-            if (a.playState === "paused") a.finish();
-            else exits.push(a.finished.catch(() => undefined));
-        }
-    }
-    await Promise.all(exits);
+    await surfacesLeft();
     await nextTick();
 }

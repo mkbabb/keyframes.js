@@ -348,6 +348,7 @@ import { getStoredAnimationGroupControlOptions, resetAllStores } from "@state";
 import type { CubeSkin } from "@state";
 import { CUBE_SCENE_ID } from "../../../scenes/cube/cubeKeys";
 import { useDockEdgeOffset } from "@composables/dockEdge";
+import { surfacesLeft } from "@utils/surfacesLeft";
 defineProps<{
     /** A die is on the stage (the cube, and Home's backdrop): its skins are offered. */
     skins?: boolean;
@@ -461,15 +462,13 @@ registerShortcut("?", () => {
 let shortcutsReturn: HTMLElement | null = null;
 // LAST-TEN KF-28 — from the menu, the dialog arrives once the menu has gone:
 // the menu's exit and the dialog's entrance overlapped (~3 frames of both
-// legible). The wait is the menu's own exit (glass's short close), read off
-// its animations, as the scene swap waits on a closing Select
+// legible). The wait is the menu's own leave, ended by glass's
+// `leave-finished` (glass 11.1.1), as the scene swap waits on a closing Select
 // (useSceneTransition). `dialogPending` (declared with the open states)
 // holds the dock open and keeps the menu's focus return declined across it.
 async function afterMenuExit(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const menu = document.querySelector<HTMLElement>('[role="menu"][data-state="closed"]');
-    const exits = menu?.getAnimations({ subtree: true }) ?? [];
-    await Promise.all(exits.map((a) => a.finished.catch(() => undefined)));
+    await surfacesLeft();
 }
 async function openShortcuts(returnTo: HTMLElement | null, fromMenu = false): Promise<void> {
     shortcutsReturn = returnTo;
