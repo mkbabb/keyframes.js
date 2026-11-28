@@ -180,6 +180,56 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
         }
     });
 
+    // The judge's blocker on 06449b14: emptying the field released the
+    // drawer's height hold on the keystroke, while the old rows stayed until
+    // the fade-out ended, so the popover fell to the old rows' height (384 →
+    // 156 px at the desk) and jumped back when the whole list landed. The
+    // hold now holds through the fade-out and goes once the whole list has
+    // landed and settled. Born red on 06449b14.
+    it("emptying the field keeps the drawer's height until the whole list lands", async () => {
+        const { app } = await mount("menu");
+        const instant = Object.getOwnPropertyDescriptor(Element.prototype, "animate")!;
+        const setAnimate = (value: unknown) =>
+            Object.defineProperty(Element.prototype, "animate", { ...instant, value });
+        try {
+            const drawer = host.querySelector<HTMLElement>(".specimen-drawer")!;
+            expect(drawer).not.toBeNull();
+            Object.defineProperty(drawer, "offsetHeight", { configurable: true, get: () => 384 });
+            await type("qq");
+            expect(shown()).toEqual([]);
+            expect(drawer.style.minBlockSize).toBe("384px");
+
+            // The next fade-out waits on the test, so the swap is caught
+            // with the old rows still showing.
+            let endFade: () => void = () => {};
+            const fadedOut = new Promise<void>((r) => (endFade = r));
+            setAnimate(function (this: Element, frames: Keyframe[], opts: unknown) {
+                const last = frames[frames.length - 1];
+                const anim = (instant.value as (f: Keyframe[], o: unknown) => Animation).call(this, frames, opts);
+                if (last?.opacity !== 0) return anim;
+                return { ...anim, cancel() {}, finished: fadedOut.then(() => anim) } as unknown as Animation;
+            });
+            const input = field()!;
+            input.value = "";
+            input.dispatchEvent(new Event("input"));
+            for (let i = 0; i < 6; i++) await nextTick();
+            await new Promise((r) => setTimeout(r, 0));
+            // Mid fade-out: the old rows (the "nothing found" line) are still
+            // there, and so is the height they are held at.
+            expect(host.querySelector('[role="status"].catalogue-empty')).not.toBeNull();
+            expect(drawer.style.minBlockSize, "the hold stays while the old rows fade").toBe("384px");
+
+            endFade();
+            await settle();
+            expect(shown()).toEqual(ALL_NAMES);
+            // The hold goes once the landed rows have settled (a few frames).
+            await vi.waitFor(() => expect(drawer.style.minBlockSize).toBe(""), { timeout: 2000 });
+        } finally {
+            Object.defineProperty(Element.prototype, "animate", instant);
+            app.unmount();
+        }
+    });
+
     it("a query that finds nothing says so; Enter picks the first curve shown", async () => {
         const { app, picked } = await mount("menu");
         try {

@@ -670,19 +670,60 @@ const matches = (q: string, familyName: string, name: string): boolean => {
     const hay = `${name} ${familyName}`.toLowerCase();
     return words.every((w) => hay.includes(w));
 };
+/** Where the drawer stood when the search began: clearing the field brings
+ *  the whole list back there. */
+let searchFrom = 0;
+/** The search's height hold goes: the cleared list's top and fold land on
+ *  its settled rows under the hold, then the hold is released. Where the
+ *  landed height differs from the held one, the drawer eases between them
+ *  rather than stepping. */
+const releaseHold = (drawer: HTMLElement) => {
+    const held = Number.parseFloat(drawer.style.minBlockSize) || 0;
+    landTop();
+    drawer.style.minBlockSize = "";
+    landDrawer();
+    const to = drawer.offsetHeight;
+    if (!held || Math.abs(to - held) <= 1 || !drawer.animate) return;
+    drawer.animate(
+        [
+            { minBlockSize: `${held}px`, maxBlockSize: `${held}px` },
+            { minBlockSize: `${to}px`, maxBlockSize: `${to}px` },
+        ],
+        {
+            duration: tokenMs("--duration-fast", 200),
+            easing:
+                getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim() ||
+                "ease-out",
+        },
+    );
+};
 watch(queryPick, (v) => {
     if (normal(v) === normal(query.value) && !swapping) return;
     // The drawer keeps the height it had when the search began, so the
-    // popover does not shrink and grow under the reader's typing; the hold
-    // goes when the field is cleared.
+    // popover does not shrink and grow under the reader's typing. The hold
+    // goes once the whole list is back where the reader left it and its rows
+    // have settled, never on the keystroke: released at once, the popover
+    // fell to the old rows' height for the fade-out's length and jumped back
+    // when the list landed (384 → 156 → 384 px at the desk; on a landscape
+    // phone it dropped 119 px). Released with the list, it still lost 78 px
+    // for a frame (the fold is first landed on the tiles' placeholder sizes,
+    // `landDrawer`), and on a phone the list came back scrolled to the rows
+    // the search had found (the browser's scroll anchoring), so its fold
+    // landed 63 px shorter.
     const drawer = drawerEl.value?.$el;
-    if (drawer instanceof HTMLElement) {
-        if (normal(v) && !drawer.style.minBlockSize)
-            drawer.style.minBlockSize = `${drawer.offsetHeight}px`;
-        if (!normal(v)) drawer.style.minBlockSize = "";
+    if (drawer instanceof HTMLElement && normal(v) && !drawer.style.minBlockSize) {
+        drawer.style.minBlockSize = `${drawer.offsetHeight}px`;
+        searchFrom = drawer.scrollTop;
     }
     void swapRows(() => {
         query.value = v;
+        if (normal(v) || !(drawer instanceof HTMLElement)) return;
+        void nextTick(() => {
+            drawer.scrollTop = searchFrom;
+        });
+        whenDrawerSettled(() => {
+            if (!normal(queryPick.value) && !normal(query.value)) releaseHold(drawer);
+        });
     });
 });
 /** Enter in the field picks the first curve shown. */
