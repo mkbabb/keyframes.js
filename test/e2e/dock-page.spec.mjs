@@ -36,6 +36,10 @@
  *        page's image fades in over the old one, its opacity rising in steps
  *        of two fifths or less over five frames or more.
  *   K-4. On a phone a tap on the theme seat opens no tooltip under the dock.
+ *   K-6. A View Transition that is not a page change (glass's theme flip, one
+ *        untyped transition) names nothing of the site's: the docks, the route
+ *        window and the die stand unnamed, so the dock's plate keeps its blur
+ *        through the flip; a page change still names them.
  *
  * Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -575,5 +579,65 @@ test.describe("on a phone", () => {
                 }),
         );
         expect(seen, "tooltips shown after the tap").toBe(0);
+    });
+});
+
+/** The names the page wears while a View Transition runs: each dock's group,
+ *  the route window, the die. A named dock is a backdrop root: its plate's
+ *  blur samples nothing behind it. */
+const NAMES_DURING = (kind) =>
+    new Promise((done) => {
+        const read = () => {
+            const name = (sel) => {
+                const el = document.querySelector(sel);
+                return el ? getComputedStyle(el).viewTransitionName : null;
+            };
+            return {
+                active: document.documentElement.matches(":active-view-transition"),
+                chrome: name('[data-dock-swap="chrome-dock"]'),
+                transport: name('[data-dock-swap="transport-dock"]'),
+                window: name(".scene-host"),
+                die: name(".graph-camera"),
+            };
+        };
+        if (kind === "theme") {
+            // Glass's theme flip, as its dock-redesign minor ships it: one
+            // untyped View Transition whose update flips the scheme.
+            let seen = null;
+            const vt = document.startViewTransition(async () => {
+                seen = read();
+                document.documentElement.classList.toggle("dark");
+            });
+            vt.finished.finally(() => {
+                document.documentElement.classList.toggle("dark");
+                done(seen);
+            });
+            return;
+        }
+        // A page change: read in its first frame with the transition running.
+        const look = () => {
+            if (document.documentElement.matches(":active-view-transition")) return done(read());
+            requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+        location.hash = "#/";
+    });
+
+test.describe("the dock through a theme flip, 1440", () => {
+    test.use(CELLS["1440"]);
+
+    test("K-6. a View Transition that is not a page change names nothing of the site's, so the dock keeps its blur; a page change still names the docks and the die", async ({ page }) => {
+        await page.goto(at("/cube"));
+        await page.waitForSelector("[data-dock-theme]", { state: "attached", timeout: 20_000 });
+        await page.waitForTimeout(1500);
+        const rest = await page.evaluate(() => getComputedStyle(document.querySelector('[data-dock-swap="chrome-dock"] .dock-plate')).backdropFilter);
+        expect(rest, "the dock's plate blurs at rest").not.toBe("none");
+        const theme = await page.evaluate(NAMES_DURING, "theme");
+        expect(theme.active, "the flip runs as a View Transition").toBe(true);
+        expect(theme, "names during the theme flip").toMatchObject({ chrome: "none", window: "none", die: "none" });
+        expect([null, "none"], "the transport's name during the theme flip (absent at a desk, or unnamed)").toContain(theme.transport);
+        await page.waitForTimeout(600);
+        const swap = await page.evaluate(NAMES_DURING, "page");
+        expect(swap, "names during a page change").toMatchObject({ active: true, chrome: "chrome-dock", window: "gl-route-window", die: "kf-subject" });
     });
 });

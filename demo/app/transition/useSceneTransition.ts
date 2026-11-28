@@ -54,7 +54,7 @@ import { clearDockSwap, dockWidths, markDockSwap } from "../dock/dockSwap";
  *
  * FORTY-SIXTH A (the motion law: reduced motion is a fade, never a cut) —
  * under `prefers-reduced-motion: reduce` the swap is still a View Transition,
- * untyped and with nothing named but the page (App.vue unnames every element
+ * typed only `kf-page` (not lateral) and with nothing named but the page (App.vue unnames every element
  * for it): the new page fades in over the old, opacity only, over
  * REDUCED_FADE_MS (`fadeInPage`). kf's dispatch used to snap there
  * (`respectReducedMotion`, its default), so the docks, the transport and the
@@ -132,7 +132,7 @@ export function useSceneTransition(opts: {
             await nextTick();
             markDockSwap(docks);
             performance.measure("scene-swap:commit", { start: commit });
-        }, { types: reduced ? [] : ["lateral"], respectReducedMotion: false });
+        }, { types: reduced ? [PAGE_TRANSITION] : ["lateral", PAGE_TRANSITION], respectReducedMotion: false });
         lastSwapBackend.value = backend;
         if (reduced && backend === "view-transition") void ready.then(fadeInPage);
         finished.finally(() => {
@@ -148,6 +148,15 @@ export function useSceneTransition(opts: {
 
     return { runSceneSwitch, lastSwapBackend, onSceneContent };
 }
+
+/**
+ * The page change's own View-Transition type. Every name and rule the site
+ * sets for a page change (the docks, the die, the panes, the route window,
+ * the reduced-motion fade) matches `:active-view-transition-type(kf-page)`,
+ * never every transition: glass's theme flip is a View Transition too, and a
+ * dock named through it is a backdrop root that blurs nothing behind it.
+ */
+export const PAGE_TRANSITION = "kf-page";
 
 /** The reduced-motion swap's one fade: within the canon's band for a surface
  *  that appears (100 to 200 ms), on glass's entrance curve. */

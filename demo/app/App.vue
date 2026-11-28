@@ -518,8 +518,12 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
    full sharpness (served: hiding the name alone took the paper's line contrast
    inside the square plate from 26.5 to 0). `:active-view-transition` matches
    from `startViewTransition()` until the transition ends, which covers the old
-   state's capture and the new state's, so the morph is unchanged. */
-:root:active-view-transition .scene-host {
+   state's capture and the new state's, so the morph is unchanged.
+   Every name and rule a page change sets is scoped to the page change's own
+   type, `kf-page` (useSceneTransition), never to any View Transition: glass's
+   theme flip is one too, and a dock named for its 200 ms is a backdrop root
+   that blurs nothing behind it (glass BM, keyframes note, question 5). */
+:root:active-view-transition-type(kf-page) .scene-host {
     view-transition-name: gl-route-window;
 }
 /* LAST-TEN KF-15 / KF-24 — the shared elements of a scene swap (the die,
@@ -529,7 +533,7 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
    the view-transition pseudo-elements inherit them from the root. `:global`:
    a scoped `:root` selector carries this file's attribute and matches no
    root. */
-:global(:root:active-view-transition) {
+:global(:root:active-view-transition-type(kf-page)) {
     --vt-duration: var(--route-lateral-clock);
     --vt-ease: var(--route-lateral-spring);
 }
@@ -539,13 +543,13 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
    images over each other (glass's reduced-motion sheet sets each group's
    animation to none). */
 @media (prefers-reduced-motion: reduce) {
-    :global(:root:active-view-transition *) {
+    :global(:root:active-view-transition-type(kf-page) *) {
         view-transition-name: none !important;
     }
     /* The new page's image waits unseen for its fade, which starts once the
        transition is ready: without this it stood at full strength in the
        frame before the fade (read 1, then 0, then rising). */
-    :global(::view-transition-new(root)) {
+    :global(:root:active-view-transition-type(kf-page)::view-transition-new(root)) {
         opacity: 0;
     }
 }

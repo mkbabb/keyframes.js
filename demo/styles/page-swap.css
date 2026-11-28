@@ -23,7 +23,7 @@
    the page. These rules are global: a scoped sheet's attribute never matches
    a View-Transition pseudo-element. */
 
-:root:active-view-transition .controls-pane-wrapper {
+:root:active-view-transition-type(kf-page) .controls-pane-wrapper {
     view-transition-name: kf-page-pane;
     view-transition-class: kf-page-part;
 }
@@ -36,7 +36,7 @@
    the cube to Home). The frost goes on the sheet's images instead, so it
    leaves and arrives with them. A sheet that waits for its controls
    (`data-awaiting`) is not named: it arrives after the swap, whole. */
-:root:active-view-transition .controls-drawer-content:not([data-awaiting]) {
+:root:active-view-transition-type(kf-page) .controls-drawer-content:not([data-awaiting]) {
     view-transition-name: kf-page-sheet;
     view-transition-class: kf-page-part;
 }
@@ -51,7 +51,7 @@
     border-radius: var(--radius-3xl);
 }
 
-:root:active-view-transition .start-screen {
+:root:active-view-transition-type(kf-page) .start-screen {
     view-transition-name: kf-page-start;
     view-transition-class: kf-page-part;
 }

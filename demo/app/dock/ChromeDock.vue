@@ -708,11 +708,11 @@ defineExpose({ openSceneList });
    folds the dock its seats are not groups (glass's morph clips them, and a
    group would escape the clip): the dock-swap look draws that dock live.
    Until glass's seat glide (G3) lands. */
-:root:active-view-transition .dock-vt-group {
+:root:active-view-transition-type(kf-page) .dock-vt-group {
     view-transition-name: chrome-dock;
     view-transition-class: gl-list-item kf-dock;
 }
-:root:active-view-transition .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > :not(.dock-run-mark)) {
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > :not(.dock-run-mark)) {
     view-transition-name: match-element;
     view-transition-class: gl-list-item kf-dock-seat;
 }
@@ -721,7 +721,7 @@ defineExpose({ openSceneList });
    face out, then its new one in (@styles/dock-swap.css). Glass's route label
    swapped the two words in 42 ms, out and in together, so a frame caught
    "Cube" and "Home" drawn over each other: a cut. */
-:root:active-view-transition .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > [data-dock-trade]:not(.dock-run-mark)) {
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > [data-dock-trade]:not(.dock-run-mark)) {
     view-transition-class: gl-list-item kf-dock-seat kf-dock-trade;
 }
 
