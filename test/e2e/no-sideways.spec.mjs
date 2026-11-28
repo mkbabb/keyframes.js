@@ -13,8 +13,9 @@
  *   width, the theme's seat included; where the run cannot hold the theme
  *   (under 390 px) the @mbabb menu carries it, and it still flips the theme.
  *   FIFTY-FOURTH (owner, 23 Nov: "theme toggle wraps off screen on mobile"):
- *   held at the larger phones too (402, 414, 430), where the scene's word
- *   used to come back and push the theme past the screen's edge.
+ *   held at the larger phones too (402, 414, 430, 440), where the scene's
+ *   word used to come back and push the theme past the screen's edge; and at
+ *   464, where /sequence's longer word still overran the plate.
  *
  * Chromium, touch. Local: serves dist/gh-pages (build it first: npm run
  * gh-pages). KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a
@@ -165,7 +166,7 @@ const expandDock = async (page) => {
     }
 };
 
-for (const w of [360, 375, 390, 402, 414, 430]) {
+for (const w of [360, 375, 390, 402, 414, 430, 440, 464]) {
     test.describe(`phone ${w}x780: the dock's run`, () => {
         test.use({ viewport: { width: w, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 
