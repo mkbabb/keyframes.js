@@ -8,8 +8,8 @@
  *      (its renderer is torn down only after), over 200 ms or more; it is
  *      never gone in one frame.
  *   3. Under reduced motion the wash still fades in (reduced motion is a
- *      fade, never a cut): glass's reduced-motion reset shortens every CSS
- *      animation to 0.01 ms, and the wash went 0 to its rest in one frame.
+ *      fade, never a cut): it once went 0 to its rest in one frame, when
+ *      glass's reduced-motion reset shortened every CSS animation to 0.01 ms.
  *
  * The wash's painted strength is read every frame from document start (the
  * element's computed opacity, which an animation drives).

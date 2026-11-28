@@ -697,12 +697,12 @@ const sheetStyle = computed(() =>
 // a null or a flick onto 0 reads as peek.
 const atFull = shallowRef(false);
 // An upright phone's sheet arrives and leaves by a fade on the site's own
-// clock. On its way out, the dialog stays open at the rung it stood on while
-// the plate fades; once the fade has run, glass closes it, unseen. (glass's own
-// exit fade ended, with no fill, before its spring exit did, so the plate
-// showed again at the chrome floor and was then removed in one frame.) The
-// fade is a Web Animation: glass's reduced-motion rule zeroes every CSS
-// transition, and reduced motion asks for a short fade, never a cut.
+// clock (arriving, it fades in as glass's detent sheet rises into place). On
+// its way out, the dialog stays open at the rung it stood on while the plate
+// fades where it stands; once the fade has run, glass closes it, unseen
+// (glass's own exit slides a sheet with detents off on its spring). The fade
+// is a Web Animation: it turns round from the opacity it has, and the close
+// waits on it. Reduced motion takes the same fade, shorter.
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const SHEET_IN_MS = 200;
 const SHEET_OUT_MS = 180;

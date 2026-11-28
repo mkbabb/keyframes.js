@@ -155,8 +155,8 @@ const veils = new WeakMap<HTMLElement, Animation>();
  *  lays out, so its change lands unseen at the turn and nothing changes
  *  between two frames (content of two sizes goes out, then in). `hold` keeps
  *  it where it stood through the out; `release` lets it go to its new place.
- *  Web Animations, since glass's reduced-motion rule zeroes every CSS
- *  transition. A fade already running turns round from where it is. */
+ *  Web Animations, so the release can wait on the out. A fade already running
+ *  turns round from where it is. */
 function fadeThrough(el: HTMLElement, hold: () => void, release: () => void): void {
     const shown = Number(getComputedStyle(el).opacity);
     veils.get(el)?.cancel();

@@ -279,10 +279,9 @@ function landed() {
 /** Reduced motion's throw: the dice keep their place and their attitude;
  *  each is relabelled by the turn of its marks that brings the rolled value
  *  up, so it is still a true die. The pips fade out (120 ms), the face colours
- *  cross over (200 ms) as the pips fade back (160 ms after 40). Nothing moves
- *  and nothing vanishes. The fades are Web Animations: a reduced-motion reset
- *  that zeroes every CSS transition (the design system has one) would turn
- *  them into cuts, and a fade is the motion reduced motion keeps. */
+ *  cross over (200 ms, `.die-fill`'s own transition) as the pips fade back
+ *  (160 ms after 40). Nothing moves and nothing vanishes. The pips' fades are
+ *  Web Animations so the relabel can wait on them. */
 const fadeRun = (el: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) =>
     typeof el.animate === "function" ? el.animate(keyframes, options) : null;
 const ran = (runs: Array<Animation | null>) => Promise.all(runs.map((a) => a?.finished.catch(() => undefined)));
@@ -293,20 +292,14 @@ async function relabelThrow() {
     said.value = "";
     const root = stageEl.value;
     const pips = () => [...(root?.querySelectorAll(".die-pips") ?? [])];
-    const fills = [...(root?.querySelectorAll(".die-fill") ?? [])];
     const out = pips().map((el) => fadeRun(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in", fill: "forwards" }));
     await ran(out);
-    const was = fills.map((el) => getComputedStyle(el).backgroundColor);
     for (const d of dice) d.labels = relabelUp(d.q, d.labels, randValue());
     labels.value = [{ ...dice[0]!.labels }, { ...dice[1]!.labels }];
     await nextTick();
-    const cross = fills.map((el, i) => {
-        const now = getComputedStyle(el).backgroundColor;
-        return now === was[i] ? null : fadeRun(el, [{ backgroundColor: was[i]! }, { backgroundColor: now }], { duration: 200, easing: "ease-in-out" });
-    });
     const back = pips().map((el) => fadeRun(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 40, easing: "ease-out", fill: "backwards" }));
     for (const a of out) a?.cancel();
-    await ran([...cross, ...back]);
+    await ran(back);
     relabelling = false;
     landed();
 }
