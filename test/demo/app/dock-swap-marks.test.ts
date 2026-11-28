@@ -55,18 +55,19 @@ function box(el: HTMLElement, width: number, height: number, centre = 720): void
     Object.defineProperty(el, "offsetHeight", { configurable: true, get: () => height });
 }
 
+type Written = Record<"span" | "plate" | "g0" | "g1" | "p0" | "p1" | "i0" | "i1", number>;
+
 /** A gliding dock's geometry as the marks wrote it (px numbers). */
-function written(name: string): Record<string, number> {
+function written(name: string): Written {
     const root = document.documentElement;
-    const out: Record<string, number> = {};
-    for (const key of ["span", "plate", "g0", "g1", "p0", "p1", "i0", "i1"]) out[key] = parseFloat(root.style.getPropertyValue(`--kf-dock-${key}-${name}`));
-    return out;
+    const read = (key: keyof Written) => parseFloat(root.style.getPropertyValue(`--kf-dock-${key}-${name}`));
+    return { span: read("span"), plate: read("plate"), g0: read("g0"), g1: read("g1"), p0: read("p0"), p1: read("p1"), i0: read("i0"), i1: read("i1") };
 }
 
 /** The window the two clips leave at either end of the glide: its width and its centre across, for a group laid at `boxLeft`. */
-function windowAt(g: Record<string, number>, end: 0 | 1, boxLeft: number): { width: number; centre: number } {
-    const left = boxLeft + g[`g${end}`];
-    const width = g.span - Math.abs(g[`p${end}`]);
+function windowAt(g: Written, end: 0 | 1, boxLeft: number): { width: number; centre: number } {
+    const left = boxLeft + (end === 0 ? g.g0 : g.g1);
+    const width = g.span - Math.abs(end === 0 ? g.p0 : g.p1);
     return { width, centre: left + width / 2 };
 }
 
@@ -186,13 +187,14 @@ describe("the dock-swap marks", () => {
 
 describe("the glide's geometry", () => {
     it("cuts a capsule from c0 to c1 on the dock's centre, the image standing still", () => {
-        for (const [c0, c1, dx, box] of [
+        const cases: [number, number, number, number][] = [
             [317, 445, 0, 445],
             [445, 317, 0, 317],
             [60, 275, 0, 275],
             [243, 60, 0, 383],
             [56, 329, 12, 329],
-        ]) {
+        ];
+        for (const [c0, c1, dx, box] of cases) {
             const g = glideGeometry(c0, c1, dx, box);
             // The window at any point of the glide, c(t) = c0 + (c1 - c0) e for an eased e:
             // every translation is linear in e, so the three layers stay in step.
