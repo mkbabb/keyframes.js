@@ -13,8 +13,10 @@
  * - A hover on an easing card moves its ball when the scene is not playing
  *   ("hovering, even when not playing, should move the ball").
  * - The Easing editor is larger ("larger editor"): at 1440x900 its plot is
- *   265 px or more and the pane does not scroll; at 1280x800 it does not
- *   scroll either.
+ *   290 px or more, at 1366x768 200 px or more, at 1280x800 and 1024x768
+ *   165 px or more, and the pane does not scroll.
+ * - Emptying the picker's search field neither shrinks nor moves its popover
+ *   (1440x900 and 844x390).
  *
  * Chromium. Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -152,6 +154,54 @@ test.describe("the easing picker: wider and searchable", () => {
         }
     });
 
+    // The judge's blocker on 06449b14: emptying the field dropped the
+    // popover to the old rows' height for the fade-out's length (384 → 156 px
+    // at the desk; at 844x390 it fell 119 px down the screen) and jumped back
+    // when the whole list landed. Every frame of the clear now keeps the box.
+    for (const [name, opts] of [
+        ["1440x900", DESK],
+        ["844x390", { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }],
+    ]) {
+        test(`${name}: emptying the search field neither shrinks nor moves the popover`, async ({ browser }) => {
+            const ctx = await browser.newContext(opts);
+            try {
+                const page = await ctx.newPage();
+                const dialog = await openPicker(page, !!opts.hasTouch);
+                const search = dialog.getByRole("searchbox", { name: "Search curves" });
+                if (opts.hasTouch) await search.tap();
+                else await search.click();
+                await search.pressSequentially("qq", { delay: 40 });
+                await page.waitForTimeout(700);
+                const before = await dialog.boundingBox();
+                const frames = page.evaluate(
+                    () =>
+                        new Promise((resolve) => {
+                            const d = document.querySelector('[role="dialog"][aria-label="Easing curves"]');
+                            const out = [];
+                            const t0 = performance.now();
+                            const tick = () => {
+                                const r = d.getBoundingClientRect();
+                                out.push({ top: r.top, height: r.height });
+                                if (performance.now() - t0 < 600) requestAnimationFrame(tick);
+                                else resolve(out);
+                            };
+                            requestAnimationFrame(tick);
+                        }),
+                );
+                await search.press("ControlOrMeta+A");
+                await search.press("Backspace");
+                const seen = await frames;
+                const minHeight = Math.min(...seen.map((f) => f.height));
+                const maxShift = Math.max(...seen.map((f) => Math.abs(f.top - before.y)));
+                expect(minHeight, "no frame shorter than the box before the clear").toBeGreaterThanOrEqual(before.height - 1);
+                expect(maxShift, "no frame moves the box").toBeLessThanOrEqual(1);
+                expect(await dialog.locator(".specimen-tile").count()).toBeGreaterThan(20);
+            } finally {
+                await ctx.close();
+            }
+        });
+    }
+
     for (const [w, h] of [
         [844, 390],
         [932, 430],
@@ -215,10 +265,15 @@ test.describe("the easing cards: a hover moves the ball when the scene is not pl
     });
 });
 
+// The judge on 06449b14: on 768 to 800 px laptops the curve gained 6 to 15 px
+// while the frame stood 52 to 118 px empty under the ribbon. The plot takes
+// that room there too, and the pane still does not scroll.
 test.describe("the Easing editor: larger, and the pane does not scroll", () => {
     for (const [w, h, floor] of [
-        [1440, 900, 265],
-        [1280, 800, 0],
+        [1440, 900, 290],
+        [1280, 800, 165],
+        [1366, 768, 200],
+        [1024, 768, 165],
     ]) {
         test(`${w}x${h}`, async ({ browser }) => {
             const ctx = await browser.newContext({ viewport: { width: w, height: h } });
@@ -237,4 +292,86 @@ test.describe("the Easing editor: larger, and the pane does not scroll", () => {
             }
         });
     }
+});
+
+/** Open the Spring sheet's Peak overshoot chart on a touch screen, in view. */
+const openChart = async (page) => {
+    await load(page, "/spring?sheet=1", ".scene-host");
+    let chart = page.locator("[data-overshoot-chart]").first();
+    if (!(await chart.isVisible().catch(() => false))) {
+        const title = page.locator("[data-figure-title]").first();
+        await title.scrollIntoViewIfNeeded();
+        await title.tap();
+        await page.waitForTimeout(900);
+        chart = page.locator("[data-overshoot-chart]").first();
+    }
+    await chart.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    return chart;
+};
+
+// The judge on 06449b14, FIFTY-FOURTH H on a phone: the preset names crowded
+// at the chart's foot ("smooth" and "gentle" 4 to 7 px apart, read as one
+// phrase), and a vertical swipe over the chart wrote the damping before the
+// browser took the scroll.
+test.describe("the Peak overshoot chart on a touch screen", () => {
+    for (const [name, viewport] of [
+        ["390x844", { width: 390, height: 844 }],
+        ["844x390", { width: 844, height: 390 }],
+    ]) {
+        test(`${name}: the names it shows stand apart`, async ({ browser }) => {
+            const ctx = await browser.newContext({ viewport, hasTouch: true, isMobile: true });
+            try {
+                const page = await ctx.newPage();
+                const chart = await openChart(page);
+                const names = await chart.evaluate((el) =>
+                    [...el.querySelectorAll(".spring-heatmap-pip > span")]
+                        .map((s) => ({ s, b: s.getBoundingClientRect() }))
+                        .filter(({ s, b }) => b.width > 0 && getComputedStyle(s).display !== "none")
+                        .map(({ s, b }) => ({ t: s.textContent.trim(), l: b.left, r: b.right, top: b.top, bot: b.bottom })),
+                );
+                expect(names.length, "the current preset keeps its name").toBeGreaterThanOrEqual(1);
+                for (const a of names)
+                    for (const b of names) {
+                        if (a === b || a.l > b.l) continue;
+                        const sameLine = Math.min(a.bot, b.bot) - Math.max(a.top, b.top) > -4;
+                        if (sameLine) expect(b.l - a.r, `${a.t} | ${b.t}`).toBeGreaterThanOrEqual(12);
+                    }
+            } finally {
+                await ctx.close();
+            }
+        });
+    }
+
+    test("390x844: a vertical swipe over the chart scrolls and leaves the damping; a tap sets it", async ({ browser }) => {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+        try {
+            const page = await ctx.newPage();
+            const chart = await openChart(page);
+            await chart.evaluate((el) => el.focus());
+            await page.keyboard.press("End");
+            await page.waitForTimeout(400);
+            const z = () => chart.evaluate((el) => Number(el.getAttribute("aria-valuenow")));
+            expect(await z()).toBe(1.5);
+            const box = await chart.boundingBox();
+            const cdp = await ctx.newCDPSession(page);
+            await cdp.send("Input.synthesizeScrollGesture", {
+                x: Math.round(box.x + box.width * 0.3),
+                y: Math.round(box.y + box.height * 0.6),
+                xDistance: 0,
+                yDistance: -120,
+                speed: 600,
+                gestureSourceType: "touch",
+            });
+            await page.waitForTimeout(500);
+            expect(await z(), "the swipe leaves the damping").toBe(1.5);
+            await chart.scrollIntoViewIfNeeded();
+            const at = await chart.boundingBox();
+            await page.touchscreen.tap(at.x + at.width * 0.3, at.y + at.height * 0.6);
+            await page.waitForTimeout(400);
+            expect(await z(), "a tap sets it").toBeLessThan(1);
+        } finally {
+            await ctx.close();
+        }
+    });
 });
