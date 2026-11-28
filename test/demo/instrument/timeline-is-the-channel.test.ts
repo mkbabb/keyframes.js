@@ -64,6 +64,25 @@ const channel = (css = CSS) => {
     return { animation, target };
 };
 
+/** A channel of nested values over no element (the amiga's shape: the scene's
+ *  renderer reads `rotation.y`, and keyframes.js samples it as a number). */
+const objectChannel = (): Ch => {
+    const { CSSKeyframesAnimation } = kfEngine();
+    const animation = markRaw(
+        new CSSKeyframesAnimation<{ rotation: { y: number } }>({ duration: 1000, timingFunction: "linear" } as never).fromKeyframes(
+            {
+                "0%": { rotation: { y: 0 } },
+                "50%": { rotation: { y: 3 } },
+                "100%": { rotation: { y: 0 } },
+            },
+            () => {},
+        ),
+    );
+    animation.name = `Ball${serial}`;
+    animation.superKey = `timeline-test-${serial++}`;
+    return { animation, target: null as never } as unknown as Ch;
+};
+
 let queue: FrameRequestCallback[] = [];
 let now = 0;
 beforeEach(() => {
@@ -409,5 +428,32 @@ describe("FIFTY-FOURTH C — the timeline is the channel", () => {
         expect(m.w.find('input[aria-label="Keyframe label"]').exists()).toBe(false);
         await verb(m, "copy").trigger("click");
         await vi.waitFor(() => expect(copied.at(-1)).toMatch(/@keyframes/), { timeout: 10_000 });
+    });
+    it("(13) every channel: a nested value reads its stop's own value, and Add holds the moment in the channel's shape", async () => {
+        const m = mountTimeline({ ch: objectChannel() });
+        await nextTick();
+        // on the end stop the frame is the stop's declared value, not the
+        // sample a hair short of the loop's end
+        await restAt(m, 100);
+        expect(frameText(m)).toContain("100% {");
+        expect(frameText(m)).toContain("rotation.y: 0;");
+
+        await restAt(m, 25);
+        const y = (m.ch.animation.at(0.25) as unknown as Record<string, number>)["rotation.y"]!;
+        expect(frameText(m)).toContain(`rotation.y: ${tidyNumbers(String(y))};`);
+        expect(verb(m, "add").attributes("aria-disabled"), "Add is offered on every channel").toBeUndefined();
+        await verb(m, "add").trigger("click");
+        await frames(2);
+        expect(starts(m.ch)).toEqual([0, 25, 50, 100]);
+        // written as the scene wrote its own stops: nested, a number
+        expect(m.ch.animation.templateFrames[1]!.vars).toEqual({ rotation: { y: Number(tidyNumbers(String(y))) } });
+        expect(frameText(m)).toContain(`rotation.y: ${tidyNumbers(String(y))};`);
+    });
+
+    it("(14) the frame never reads engine dust: a value that rounds to nothing is 0", () => {
+        expect(tidyNumbers("translateX(-3.9173e-8px)")).toBe("translateX(0px)");
+        expect(tidyNumbers("-0.0000123")).toBe("0");
+        expect(tidyNumbers("rotateX(133.91845deg)")).toBe("rotateX(133.9deg)");
+        expect(tidyNumbers("#52e898"), "a hex colour is not a number").toBe("#52e898");
     });
 });

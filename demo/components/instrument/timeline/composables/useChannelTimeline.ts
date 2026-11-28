@@ -51,9 +51,48 @@ export const STOP_MIN_GAP = 1;
 export const MIN_STOPS = 2;
 const HISTORY_CAPACITY = 50;
 
-/** Long engine decimals read as four significant figures (133.9184 → 133.9). */
+/** Below this a value is engine dust (a sample a hair from a stop) and reads 0. */
+const DUST = 5e-5;
+
+/** Long engine decimals read as four significant figures (133.9184 → 133.9),
+ *  and dust as 0 (-3.9e-8 → 0). Only a number with a decimal point is read, so
+ *  a hex colour (`#52e898`) is never one. */
 export const tidyNumbers = (css: string): string =>
-    css.replace(/-?\d*\.\d{4,}(?:e-?\d+)?/g, (m) => String(Number(Number(m).toPrecision(4))));
+    css.replace(/-?\d*\.\d+e-?\d+|-?\d*\.\d{4,}/g, (m) => {
+        const n = Number(m);
+        return Math.abs(n) < DUST ? "0" : String(Number(n.toPrecision(4)));
+    });
+
+/** A sampled value as the timeline holds it: text tidied, a number tidied and
+ *  kept a number (an object channel's renderer reads numbers). */
+const held = (value: unknown): unknown =>
+    typeof value === "number"
+        ? Number(tidyNumbers(String(value)))
+        : typeof value === "string"
+          ? tidyNumbers(value)
+          : value;
+
+/** A frame's value at a flat key. A CSS channel's vars are flat (`transform`);
+ *  an object channel's nest, and keyframes.js flattens their paths
+ *  (`rotation.y`). */
+const atPath = (vars: unknown, key: string): unknown => {
+    if (vars === null || typeof vars !== "object") return undefined;
+    if (key in vars) return (vars as Record<string, unknown>)[key];
+    return key
+        .split(".")
+        .reduce<unknown>((o, k) => (o !== null && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), vars);
+};
+
+/** Set a flat key's value in the channel's own shape (nested for `rotation.y`). */
+const setPath = (into: Record<string, unknown>, key: string, value: unknown): void => {
+    const parts = key.split(".");
+    let o = into;
+    for (const part of parts.slice(0, -1)) {
+        const next = o[part];
+        o = (next !== null && typeof next === "object" ? next : (o[part] = {})) as Record<string, unknown>;
+    }
+    o[parts[parts.length - 1]!] = value;
+};
 
 const formatPercent = (percent: number): string => `${Number(percent.toFixed(1))}%`;
 
@@ -66,11 +105,11 @@ export const stopsOf = (animation: KeyframesAnimation<any>): ChannelStop[] =>
 
 /** keyframes.js's sample of the channel at `progress` (0–1), copied: `at()`
  *  hands back a borrowed buffer. `null` when the channel cannot be sampled. */
-const sample = (animation: KeyframesAnimation<any>, progress: number): Record<string, string> | null => {
+const sample = (animation: KeyframesAnimation<any>, progress: number): Record<string, unknown> | null => {
     try {
-        const out: Record<string, string> = {};
+        const out: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(animation.at(progress))) {
-            if (value !== undefined) out[key] = String(value);
+            if (value !== undefined) out[key] = value;
         }
         return out;
     } catch {
@@ -79,9 +118,10 @@ const sample = (animation: KeyframesAnimation<any>, progress: number): Record<st
 };
 
 /** A stop's declared value as text: value.js serializes what it parsed; a value
- *  this timeline added is already text. */
+ *  this timeline added, or an object channel's own, is already text or a number. */
 const declaredText = (declared: unknown): string | undefined => {
     if (typeof declared === "string") return declared;
+    if (typeof declared === "number") return String(declared);
     if (declared === null || typeof declared !== "object") return undefined;
     try {
         const out = serializeCssValue(declared as CssValue);
@@ -107,7 +147,8 @@ export function frameAt(
     const frame = restingOn ? animation.templateFrames.find((f) => f.id === restingOn.id) : undefined;
     const lines: FrameLine[] = [];
     for (const property of keys) {
-        const value = declaredText(frame?.vars?.[property]) ?? computed[property];
+        const moment = computed[property];
+        const value = declaredText(atPath(frame?.vars, property)) ?? (moment === undefined ? undefined : String(moment));
         if (value !== undefined) lines.push({ property, value: tidyNumbers(value) });
     }
     return {
@@ -240,28 +281,24 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         return true;
     };
 
-    /** Whether a stop can be added at `progress`: nothing sits there, and the
-     *  channel's values are CSS declarations a stop can hold. */
+    /** Whether a stop can be added at `progress`: nothing sits there. */
     const canAddAt = (progress: number): boolean => {
         const percent = Math.round(progress * 100);
-        const animation = getAnimation();
-        return (
-            stops.value.length > 0 &&
-            !stops.value.some((s) => Math.abs(s.percent - percent) < STOP_MIN_GAP) &&
-            animation.flatKeys.every((k) => !k.includes("."))
-        );
+        return stops.value.length > 0 && !stops.value.some((s) => Math.abs(s.percent - percent) < STOP_MIN_GAP);
     };
 
     /** Add a stop at the playhead holding the channel's own values there, so
-     *  the motion is unchanged until the stop is moved. */
+     *  the motion is unchanged until the stop is moved. It is written in the
+     *  channel's own shape: flat CSS declarations, or an object channel's
+     *  nested values. */
     const add = (progress: number): number | null => {
         if (!canAddAt(progress)) return null;
         const animation = getAnimation();
         const percent = Math.round(progress * 100);
         const values = sample(animation, percent / 100);
         if (!values) return null;
-        const vars: Record<string, string> = {};
-        for (const [k, v] of Object.entries(values)) vars[k] = tidyNumbers(v);
+        const vars: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(values)) setPath(vars, k, held(v));
         record();
         const before = new Set(animation.templateFrames.map((f) => f.id));
         const renderer = animation.templateFrames[0]?.transform;
