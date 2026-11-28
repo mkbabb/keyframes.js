@@ -255,34 +255,23 @@ function onSurfaceItem(item: DockSurfaceItem): void {
     if (!props.isControlsPanelOpen) emit("toggleControlsPanel");
 }
 
-// ── ChromeDock D-23 / C-5 — tell the legibility observer about the aurora ──
-// The dock floats over the home hero's animated Aurora <canvas> and, until now,
-// never said so. `backdropMode` is "live" and `autoLuminance` is true by
-// default, so the sampler WAS running — it just had nothing to sample: with no
-// `backgroundCanvas` it fell back to the static stack-walk of the painted page
-// background, which on the landing route reads the flat bg-background field and
-// not the moving wash the dock is actually sitting on.
-//
-// THE CURE SHAPE IS THE WHOLE POINT (read at the installed 7.0.0 dist, both
-// halves): GlassDock does NOT hand its prop to the resolver. It wraps it —
-//   backgroundCanvas: () => { const e = props.backgroundCanvas;
-//                             return typeof e === "function" ? e()
-//                                  : e instanceof HTMLCanvasElement ? e : null; }
-// — so a STRING falls through both arms and is null BEFORE the underlying
-// resolver (which does handle selectors) ever sees it. The d.ts advertises
-// "an element, a getter, or a CSS selector"; the shipped adapter honours two of
-// the three. A selector-string diff would type-check, review clean and change
-// nothing. So this is a GETTER.
-//
-// It resolves through the DEMO's own `.hero-aurora` wrapper (HeroAurora.vue),
-// never a producer-internal class, and it is re-run by the observer at every
-// settle — so mounting or leaving the home route is handled live, and off-route
-// it honestly returns null and the static stack-walk is correct again. The
-// contrast delta and the observer's cost are KF.W9's measurements.
-const auroraCanvas = (): HTMLCanvasElement | null =>
-    typeof document === "undefined"
-        ? null
-        : document.querySelector<HTMLCanvasElement>(".hero-aurora canvas");
+// ── FIFTY-FOURTH D — the dock reads no pixels back from Home's wash ──
+// D-23 / C-5 handed glass the home hero's Aurora <canvas> (`backgroundCanvas`),
+// so the dock's live luma sampler drew that WebGPU canvas back to the CPU at
+// every sample: 23.6 ms at 1x on a 1440 desk, 4 a second while the wash runs,
+// landing as frames of 50 to 109 ms while a hand orbits the die on Home and for
+// 2 s after a swap into Home (production 2a11fb1f, the 27 Nov performance
+// study). That was Home's stutter ("cube scrolling and performance is bad on
+// this page"), not the cube. So the dock names no canvas.
+// What it costs: nothing visible. Off Home the getter already returned null
+// and glass's live dock reports its backdrop "unavailable" there (it never
+// falls back to walking the painted page), so the veil rests at its tier; Home
+// now rests the same way, under a wash held at a tenth of its strength
+// (`HERO_AURORA_OPACITY_CEILING`). `backdrop-mode="static"` would also stop the
+// sampler, but glass's static plate is the opaque card under the veil with no
+// blur: the dock would stop being glass on every page. A live dock that reads
+// a GPU canvas for luma, and reports "unavailable" instead of walking the
+// page, is glass's to cure (relayed).
 
 // ── Dock ref + controls pane hover sync ──
 const dockRef = useTemplateRef<InstanceType<typeof GlassDock>>("dockRef");
@@ -463,7 +452,6 @@ defineExpose({ openSceneList });
                 ref="dockRef"
                 collapse="closed"
                 :fit-content="true"
-                :background-canvas="auroraCanvas"
             >
                         <!-- D-22 + RR-1 MISSED #1 — NO WRAPPER HERE. The dock's
                              own `.dock-layer` already IS the flex row
