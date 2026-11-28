@@ -10,7 +10,8 @@
  *      seats moved on, and the width then landed in one frame. With no swap
  *      running (a cold Home) it mounts at once.
  *   2. Under `prefers-reduced-motion: reduce` a page change is still a View
- *      Transition, untyped, and once it is ready the new page's image fades
+ *      Transition, typed only as the site's page change (`kf-page`, never
+ *      lateral), and once it is ready the new page's image fades
  *      in by an animation of its own (opacity only). The dispatch used to
  *      snap there: no transition, the docks and the die changed between two
  *      frames.
@@ -188,7 +189,7 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
 });
 
 describe("2. under reduced motion a page change is a fade of the page", () => {
-    it("runs an untyped View Transition and fades the new page's image in once it is ready", async () => {
+    it("runs a View Transition typed only kf-page and fades the new page's image in once it is ready", async () => {
         const media = (query: string) => ({
             matches: query.includes("prefers-reduced-motion: reduce"),
             media: query,
@@ -234,8 +235,8 @@ describe("2. under reduced motion a page change is a fade of the page", () => {
         frame();
         await going;
         await flushPromises();
-        expect(calls, "the platform's View Transition, untyped").toHaveLength(1);
-        expect(calls[0]?.types ?? []).toEqual([]);
+        expect(calls, "the platform's View Transition, typed only as the site's page change (not lateral)").toHaveLength(1);
+        expect(calls[0]?.types).toEqual(["kf-page"]);
         expect(animate).toHaveBeenCalledTimes(1);
         const [keyframes, options] = animate.mock.calls[0] ?? [];
         expect(options.pseudoElement).toBe("::view-transition-new(root)");
