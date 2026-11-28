@@ -408,6 +408,15 @@
 [data-state="open"] > .disclosure-chevron {
     transform: rotate(90deg);
 }
+/* Reduced motion: the chevron takes its quarter turn with no travel, as glass's
+   own disclosure carets do (`transition-disclosure`, a utility glass still
+   stills); the row's region carries the change. glass 11.1.1 no longer stills
+   this rule. */
+@media (prefers-reduced-motion: reduce) {
+    .disclosure-chevron {
+        transition: none;
+    }
+}
 
 /* .code-token — inline-code for in-prose API names (camelCase, case-preserving mono). */
 .code-token {
@@ -524,6 +533,13 @@
     animation: enter var(--duration-fast) var(--ease-out);
     --tw-enter-opacity: 0;
     --tw-enter-translate-x: 0.5rem;
+}
+/* Reduced motion: the panel fades in where it rests (glass 11.1.1 no longer
+   stills this rule, so its slide is taken out here). */
+@media (prefers-reduced-motion: reduce) {
+    [data-surface-panel][data-state="active"] {
+        --tw-enter-translate-x: 0;
+    }
 }
 
 /* A surface panel keeps its tab stop (it is the pane's scroll region) but not

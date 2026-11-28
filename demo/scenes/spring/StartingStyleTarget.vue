@@ -424,12 +424,21 @@ const artifactTokens = computed(() =>
     }
 }
 
-/* KF-SST-13 — the local PRM block is DELETED, and this is why: glass's unlayered
-   `*:not([data-allow-motion]) { … !important }` beats any normal-weight local
-   rule, the rendered outcome is already right (transform is absent from its
-   allow-list, so it snaps), and the one lever that would let a local rule win —
-   `data-allow-motion` — opts the element OUT of the house kill switch. PRM here
-   is the producer's, deliberately. */
+/* Reduced motion: the card fades in and out where it rests, at its size, on
+   the compiled timing. (KF-SST-13 had left this to glass's reduced-motion
+   rule; glass 11.1.1 stills only its own motion, so this rule keeps the card
+   from travelling.) */
+@media (prefers-reduced-motion: reduce) {
+    .discrete-card,
+    .discrete-card.is-open {
+        transform: none;
+    }
+    @starting-style {
+        .discrete-card.is-open {
+            transform: none;
+        }
+    }
+}
 
 /* X-DS pass 15 — the chevron's turn is the shared `.disclosure-chevron` idiom
    (design-idioms.css), read by the spring field's row too. */

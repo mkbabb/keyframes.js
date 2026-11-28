@@ -638,6 +638,14 @@ const onMarkerKeydown = (event: KeyboardEvent, stop: TimelineStop) => {
         box-shadow var(--duration-fast) var(--ease-standard),
         border-color var(--duration-fast) var(--ease-standard);
 }
+/* Reduced motion: the marker's colours fade, and its size and place change
+   with no travel (glass 11.1.1 no longer stills this rule's scale and
+   translate). */
+@media (prefers-reduced-motion: reduce) {
+    .keyframe-marker {
+        transition-property: background-color, box-shadow, border-color;
+    }
+}
 
 /* Invisible ≥24px pointer/touch pad centered on the diamond — meets the
    minimum touch-target size for the 16px collapsed diamond without changing
