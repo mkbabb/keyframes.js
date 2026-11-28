@@ -149,7 +149,7 @@ import TransportDock from "./TransportDock.vue";
 
 import { getStoredAnimationGroupControlOptions, markSheetPress } from "@state";
 import type { AnimationGroup, KeyframesAnimation } from "@mkbabb/keyframes.js";
-import { GROUP_PAINTS_KEY, type TransportChannel } from "./transportSource";
+import { followGroupPaints, GROUP_PAINTS_KEY, type TransportChannel } from "./transportSource";
 import { useAnimationGroupActions } from "./composables/useAnimationGroupActions";
 import { useControlsKeyboardShortcuts } from "./composables/useControlsKeyboardShortcuts";
 import { useAnimationGroupPlayback } from "./composables/useAnimationGroupPlayback";
@@ -234,7 +234,8 @@ provide(CHANNEL_COMMANDS_KEY, commandSeat);
 // X.KF.W13X.r4transport · UIA-KF-026 (the scrubber limb) — the group's paints,
 // observable by the channel ribbon's read-back (`GROUP_PAINTS_KEY`'s docblock):
 // Reset's rewind re-derives the rail even when the group was already paused.
-provide(GROUP_PAINTS_KEY, (listener) => animationGroup.onRender(listener));
+// The group prop changes as each scene binds; a read-back follows it.
+provide(GROUP_PAINTS_KEY, followGroupPaints(() => animationGroup));
 
 // Validate stored selection — clear stale values via watchEffect (reacts to
 // group/channel changes). T.B1-β STAGE 1: the valid-name set is the CHANNEL
