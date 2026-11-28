@@ -76,11 +76,21 @@
                  the field asks for it. Its height is bounded by the room above
                  or below the trigger too: on a landscape phone (844x390) 60dvh
                  stood 46 px past the screen's top, its search field and filter
-                 out of reach. -->
+                 out of reach. There (the short layout, where the controls are
+                 a sheet at the screen's right) the room above or below the
+                 trigger is under half the screen, which showed the field and a
+                 sliver of the first row; so the picker opens beside the sheet,
+                 over the stage, and takes the screen's height. -->
             <PopoverContent
-                align="start"
+                :side="besideSheet ? 'left' : 'bottom'"
+                :align="besideSheet ? 'center' : 'start'"
                 aria-label="Easing curves"
-                class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] max-h-[min(var(--easing-dropdown-max-h),var(--reka-popover-content-available-height,100dvh))] flex-col"
+                class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] flex-col"
+                :class="
+                    besideSheet
+                        ? 'max-h-[min(calc(100dvh-2rem),var(--reka-popover-content-available-height,100dvh))]'
+                        : 'max-h-[min(var(--easing-dropdown-max-h),var(--reka-popover-content-available-height,100dvh))]'
+                "
                 @open-auto-focus="onOpenFocus"
             >
                 <EasingCatalogue
@@ -173,6 +183,9 @@ const triggerEl = useTemplateRef<HTMLButtonElement>("triggerEl");
 /** FIFTY-FIFTH — on a touch screen the picker opens on the chosen curve, not
  *  in the search field (focusing a field raises the keyboard over the list). */
 const coarse = useMediaQuery("(pointer: coarse)");
+/** The short layout (ControlsPaneWrapper's own query): the controls are a
+ *  sheet at the screen's right, and the picker opens beside it. */
+const besideSheet = useMediaQuery("(max-width: 1023px) and (max-height: 500px)");
 const onOpenFocus = (e: Event) => {
     if (!coarse.value) return;
     e.preventDefault();

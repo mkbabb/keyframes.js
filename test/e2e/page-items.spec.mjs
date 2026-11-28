@@ -156,7 +156,7 @@ test.describe("the easing picker: wider and searchable", () => {
         [844, 390],
         [932, 430],
     ]) {
-        test(`${w}x${h}: the whole picker is on the screen, its search field in reach`, async ({ browser }) => {
+        test(`${w}x${h}: the whole picker is on the screen beside the sheet, its field in reach, a whole row of curves shown`, async ({ browser }) => {
             const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
             try {
                 const page = await ctx.newPage();
@@ -164,9 +164,23 @@ test.describe("the easing picker: wider and searchable", () => {
                 const box = await dialog.boundingBox();
                 expect(box.y, "its top on the screen").toBeGreaterThanOrEqual(0);
                 expect(box.y + box.height).toBeLessThanOrEqual(h);
+                expect(box.x).toBeGreaterThanOrEqual(0);
                 const field = await dialog.getByRole("searchbox", { name: "Search curves" }).boundingBox();
                 expect(field, "a search field").not.toBeNull();
                 expect(field.y).toBeGreaterThanOrEqual(0);
+                // Beside the sheet, over the stage: it covers neither the
+                // trigger nor the sheet's column.
+                const trigger = await page.getByRole("button", { name: /^easing\b/i }).first().boundingBox();
+                expect(box.x + box.width, "left of its trigger").toBeLessThanOrEqual(trigger.x);
+                // At least one whole row of curves is in view inside it.
+                const whole = await dialog.evaluate((el) => {
+                    const scroller = el.getBoundingClientRect();
+                    return [...el.querySelectorAll(".specimen-tile")].filter((t) => {
+                        const r = t.getBoundingClientRect();
+                        return r.top >= scroller.top - 0.5 && r.bottom <= scroller.bottom + 0.5;
+                    }).length;
+                });
+                expect(whole, "whole tiles in view").toBeGreaterThanOrEqual(2);
             } finally {
                 await ctx.close();
             }
