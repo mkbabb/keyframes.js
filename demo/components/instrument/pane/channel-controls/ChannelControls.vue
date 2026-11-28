@@ -411,14 +411,14 @@ const {
     computed(() => ribbonShown.value && paneShown.value && (ribbonSeat?.inView.value ?? true)),
 );
 const { userReversed, toggleReverse } = usePlaybackToggle(() => animation);
-// The ribbon's handlers are made once: the binding is read on every playing
-// frame (its playhead moves), and fresh closures each frame were new listener
-// props for the ribbon to patch each frame (the perf study's kf-2).
-const ribbonHandlers: Pick<
-    PlaybackRibbonBinding,
-    "onUpdate:preview" | "onScrubStart" | "onScrubEnd" | "onScrubbed" | "onSliderUpdate" | "onToggleReverse"
-> = {
+const ribbonBinding = (): PlaybackRibbonBinding => ({
+    animation,
+    duration: railDuration.value,
+    currentT: currentT.value,
+    isAnimPlaying: isAnimPlaying.value,
+    userReversed: userReversed.value,
     // OA-61 — the eye is the scene's view state (the channel's scene bucket).
+    preview: storedControls.ballPreview ?? "shown",
     "onUpdate:preview": (next) => {
         storedControls.ballPreview = next;
     },
@@ -433,15 +433,6 @@ const ribbonHandlers: Pick<
         emit("sliderUpdate", value);
     },
     onToggleReverse: toggleReverse,
-};
-const ribbonBinding = (): PlaybackRibbonBinding => ({
-    animation,
-    duration: railDuration.value,
-    currentT: currentT.value,
-    isAnimPlaying: isAnimPlaying.value,
-    userReversed: userReversed.value,
-    preview: storedControls.ballPreview ?? "shown",
-    ...ribbonHandlers,
 });
 watch(
     ribbonShown,

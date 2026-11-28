@@ -62,8 +62,7 @@ describe("X.KF.W13X.r4ribbon — structure", () => {
 
     it("(2) A2-KE-L1-24 — PlaybackRibbon has ONE mount site in the demo: RibbonBar", () => {
         expect(sitesOf(/h\(\s*PlaybackRibbon\b|<PlaybackRibbon\b/)).toEqual([RIBBON_BAR]);
-        // One mount in the bar: drawn by its per-frame boundary (`RibbonView`).
-        expect(code(read(RIBBON_BAR)).match(/<PlaybackRibbon\b|h\(\s*PlaybackRibbon\b/g) ?? []).toHaveLength(1);
+        expect(code(read(RIBBON_BAR)).match(/<PlaybackRibbon\b/g) ?? []).toHaveLength(1);
         expect(sitesOf(/import PlaybackRibbon from/)).toEqual([RIBBON_BAR]);
     });
 

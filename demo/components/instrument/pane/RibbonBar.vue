@@ -145,7 +145,7 @@
                 ref="ribbonSlot"
                 class="ribbon-slot"
             >
-                <RibbonView v-if="hasRibbon" />
+                <PlaybackRibbon v-if="ribbon" v-bind="ribbon" />
             </div>
         </div>
     </div>
@@ -153,7 +153,7 @@
 
 <script setup lang="ts">
 import { AlignLeft, Copy, FileCode, Paintbrush } from "@lucide/vue";
-import { computed, defineComponent, h, inject, useTemplateRef, watch } from "vue";
+import { computed, inject, useTemplateRef, watch } from "vue";
 import { useIntersectionObserver } from "@vueuse/core";
 import { Separator } from "@mkbabb/glass-ui";
 import { DockControl, DockSeparator, GlassDock } from "@mkbabb/glass-ui/dock";
@@ -194,20 +194,6 @@ const ribbon = computed(() => {
 // scroller's clip counts: the phone sheet rests with the rail below its fold).
 // The margin wakes the read-back a little before the rail scrolls in, so the
 // first frame it shows already holds the live playhead.
-// The perf study's kf-2 (27 Nov) — the ribbon's binding carries the playhead,
-// which moves on every playing frame. Read in this bar's own render, it
-// re-rendered the whole bar (its dock of CSS tools, their tooltips) with the
-// ribbon on every frame of a play. The bar now reads only whether a ribbon is
-// shown; the binding is read inside `RibbonView`, the ribbon's own render
-// boundary, so a playing frame re-renders the ribbon alone.
-const hasRibbon = computed(() => ribbon.value !== null);
-const RibbonView = defineComponent({
-    name: "RibbonView",
-    setup() {
-        return () => (ribbon.value ? h(PlaybackRibbon, ribbon.value) : null);
-    },
-});
-
 const ribbonSlot = useTemplateRef<HTMLElement>("ribbonSlot");
 const paneShown = usePaneShown();
 if (ribbonSeat) {
