@@ -121,8 +121,9 @@ const PAINTED = () => {
             const p0 = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-p0-${name}`));
             const from = parseFloat(getComputedStyle(root).getPropertyValue(`--kf-dock-from-${name}`));
             const at = Number.isFinite(span) && Number.isFinite(p0) ? span - Math.abs(p0) : from;
-            const live = root.dataset.dockOpens?.split(" ").includes(name) || root.dataset.dockFolds?.split(" ").includes(name);
-            return { w: w - 2 * sides - moved, group: 1, old: o("old"), new: o("new"), ...(live && Number.isFinite(at) ? { at } : {}) };
+            const folds = root.dataset.dockFolds?.split(" ").includes(name) ?? false;
+            const live = root.dataset.dockOpens?.split(" ").includes(name) || folds;
+            return { w: w - 2 * sides - moved, group: 1, old: o("old"), new: o("new"), folds, ...(live && Number.isFinite(at) ? { at } : {}) };
         }
         const live = document.querySelector(sel);
         return live ? { w: live.getBoundingClientRect().width, group: 0 } : null;
@@ -319,8 +320,14 @@ for (const swap of SWAPS) {
                 expect(mid.every((w) => w > lo && w < hi), trace).toBe(true);
                 expect(mid.every((w, i) => i === 0 || Math.sign(w - mid[i - 1]) === Math.sign(to - from)), trace).toBe(true);
                 // While it moves, one plate is painted (one of its two plate
-                // images at 0), never the old dock over the new.
-                const two = points.slice(1, 4).filter((p) => p[key].group && Math.min(p[key].old, p[key].new) > 0.02);
+                // images at 0), never the old dock over the new. A dock that
+                // folds trades its open face for glass's circle inside the one
+                // gliding capsule: the two images share that capsule's plate,
+                // and neither is above half strength while the other shows
+                // (motion canon P0a, in against out, 4).
+                const two = points
+                    .slice(1, 4)
+                    .filter((p) => p[key].group && (p[key].folds ? Math.min(p[key].old, p[key].new) > 0.5 : Math.min(p[key].old, p[key].new) > 0.02));
                 expect(two.map((p) => `${p.f}: old ${p[key].old} new ${p[key].new}`), `${key} dock: two plates`).toEqual([]);
             }
             // These pages differ in their docks' seats.
@@ -426,11 +433,11 @@ const LONG_TASK_IN_GLIDE = (ms) => {
     };
 };
 
-/** The top dock's plate drawn as ink while a swap runs (its image black), so
- *  a painted frame shows the plate's extent; the live dock before and after
- *  the swap is drawn as it is. */
+/** The top dock's plate drawn as ink while a swap runs (glass's plate filled
+ *  black in the two states the swap captures), so a painted frame shows the
+ *  plate's extent; the live dock before and after the swap is drawn as it is. */
 const INK_THE_PLATE = `
-    ::view-transition-image-pair(chrome-dock) { filter: brightness(0); }
+    :root:active-view-transition [data-dock-tether="top"] .dock-plate { background: #000 !important; }
 `;
 
 /** The longest run of dark pixels (luma under 110) on row `y` of a PNG frame

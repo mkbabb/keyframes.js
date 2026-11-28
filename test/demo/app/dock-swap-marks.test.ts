@@ -145,6 +145,23 @@ describe("the dock-swap marks", () => {
         expect(windowAt(g, 1, 422 - 275 / 2)).toEqual({ width: 275, centre: 422 });
     });
 
+    it("opens a dock whose open glass began before the swap read it: painted at the circle, laid out as the bar", () => {
+        const { group, glass } = dock("transport-dock");
+        // The tap lifted glass's fold and its morph began: painted at the
+        // circle in a box already laid out for the bar (844 x 390, Home's Play).
+        glass.setAttribute("data-morphing", "");
+        box(glass, 60, 60, 422);
+        box(group, 157, 60, 422);
+        const before = dockWidths();
+        box(group, 275, 60, 422);
+        markDockSwap(before);
+        const root = document.documentElement;
+        expect(root.dataset.dockOpens).toBe("transport-dock");
+        const g = written("transport-dock");
+        expect(windowAt(g, 0, 422 - 275 / 2)).toEqual({ width: 60, centre: 422 });
+        expect(windowAt(g, 1, 422 - 275 / 2)).toEqual({ width: 275, centre: 422 });
+    });
+
     it("glides a dock that grows from where it stood, and leaves one whose width holds", () => {
         const top = dock("chrome-dock");
         const bottom = dock("transport-dock");

@@ -149,10 +149,12 @@ export function markDockSwap(before: DockWidths): void {
             // Glass's fold says which way: a dock folded after the update
             // folds (its fold may have begun at the press, before the first
             // reading, while glass's morph keeps its box open); one unfolded
-            // opens if it was folded, or (a tap has already opened the folded
-            // transport) if its painted width grows.
+            // opens if it was folded, or if it stands narrower than its box
+            // (a tap on the folded transport began glass's open before the
+            // first reading: painted at the circle, laid out as the bar, its
+            // fold already lifted, 844 x 390), or its painted width grows.
             const folds = to.folded;
-            const opens = !folds && (from.folded || to.width - from.width >= 1);
+            const opens = !folds && (from.folded || to.box - from.width >= 1 || to.width - from.width >= 1);
             const way = opens ? marks.dockOpens : folds ? marks.dockFolds : null;
             if (way) {
                 way.push(name);
