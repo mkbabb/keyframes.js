@@ -17,9 +17,11 @@
      group moves between the two boxes, the old content out, then the new in.
 
    The parts: the controls pane (the desk's rail, the phone's sheet) and
-   Home's start screen (EditorShell). The docks (dock-swap.css) and the die
-   (CubeTarget.css) carry their own looks. Under reduced motion nothing is
-   named (App.vue): the swap is one fade of the page. */
+   Home's start screen (EditorShell). The docks carry their own look
+   (dock-swap.css); the die is named in CubeTarget.css and drawn once, below.
+   Under reduced motion nothing is named (App.vue): the swap is one fade of
+   the page. These rules are global: a scoped sheet's attribute never matches
+   a View-Transition pseudo-element. */
 
 :root:active-view-transition .controls-pane-wrapper,
 :root:active-view-transition .controls-drawer-content {
@@ -50,4 +52,20 @@
         opacity: 0;
         translate: 0 6px;
     }
+}
+
+/* ONE DIE. On both pages the die's group glides between its two places, and
+   its two images (the die as it stood, at one roll, and the live die, at
+   another) cross-faded over the whole glide: two dice, offset, each at half
+   strength (production, cube to Home at 1440). The die is the same thing on
+   both pages, so only its live image is drawn; the group's glide carries it.
+   A die on one page only keeps glass's own rise and fade. */
+::view-transition-old(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 0;
+}
+
+::view-transition-new(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 1;
 }

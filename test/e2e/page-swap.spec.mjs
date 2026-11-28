@@ -58,9 +58,15 @@ const at = (hash) => `${REMOTE ? `${base}/` : `${base}/index.html`}#${hash}`;
  *  when that image is not drawn: no box). */
 const FRAMES = () => {
     let rows = null;
+    // An image is read only when its name has a group in this swap (the
+    // group's box is laid out from the captured element; a name with no
+    // element has none): a pseudo-element that does not exist still answers
+    // getComputedStyle. Each part here is on one page only, or (the die) on
+    // both, so its group stands for the image the test reads.
     const image = (root, which, name) => {
-        const cs = getComputedStyle(root, `::view-transition-${which}(${name})`);
-        return parseFloat(cs.width) > 0 ? Number(cs.opacity) : null;
+        const group = parseFloat(getComputedStyle(root, `::view-transition-group(${name})`).width);
+        if (!(group > 0)) return null;
+        return Number(getComputedStyle(root, `::view-transition-${which}(${name})`).opacity);
     };
     window.__record = () => {
         const mine = (rows = []);
