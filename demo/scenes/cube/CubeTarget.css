@@ -61,6 +61,21 @@
     view-transition-name: kf-subject;
     view-transition-class: gl-list-item;
 }
+/* FIFTY-FOURTH I — ONE DIE. On both pages the die's group glides between its
+   two places, and its two images (the die as it stood, at one roll, and the
+   live die, at another) cross-faded over the whole glide: two dice, offset,
+   each at half strength (production, cube to Home at 1440). The die is the
+   same thing on both pages, so only its live image is drawn; the group's
+   glide carries it. A die on one page only keeps glass's own rise and fade. */
+::view-transition-old(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 0;
+}
+
+::view-transition-new(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 1;
+}
 
 /* EASTER EGG — "the Roll" (H.W12.S6): while the die tumbles, the cube ignores
    pointer input so a stray drag mid-roll cannot fight the spring; the engine

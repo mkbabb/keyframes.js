@@ -130,13 +130,16 @@
 // non-scoped partial is the smallest shared scope for every brand-mark consumer
 // App.vue mounts (header logo, CubeScene hover-card logo, CubeTarget cube face).
 import "@styles/brand.css";
-// S.G2 S11 — the demo carries NO `::view-transition-*` CSS of its own (fold row
-// 5 backlog). The animation glyphs that
-// paint the scene swap are glass-ui-owned (its `view-transition.css`, loaded via
-// `@import "@mkbabb/glass-ui/styles"`): the swap is glass's `lateral` route type
-// over the `gl-route-window` scene host (useSceneTransition). The former Q.WC3
-// demo-side `scene-transition.css` (typed `forward`/`backward` slide keyframes)
-// was demo-side VT residue the gate forbids, and stays deleted.
+// FIFTY-FOURTH I — a page's own parts (the controls pane, Home's start screen)
+// go fully out, then the new page's come fully in (@styles/page-swap.css).
+import "@styles/page-swap.css";
+// S.G2 S11 — the scene swap is glass's `lateral` route type over the
+// `gl-route-window` scene host (useSceneTransition), its look glass's
+// (`view-transition.css`, loaded via `@import "@mkbabb/glass-ui/styles"`). The
+// site's own share is the docks (dock-swap.css), the die (CubeTarget.css) and
+// the page's parts (page-swap.css). The former Q.WC3 demo-side
+// `scene-transition.css` (typed `forward`/`backward` slide keyframes) stays
+// deleted.
 
 import {
     computed,
