@@ -572,20 +572,51 @@ function hoverAt(e: PointerEvent): number | null {
     return d;
 }
 
-function onPointerDown(e: PointerEvent): void {
-    if (e.button !== 0 || !e.isPrimary || activePointer !== null) return;
-    activePointer = e.pointerId;
+// A finger's press writes nothing until the gesture is known (CONVERGE §6,
+// tap to interact): a vertical swipe is the sheet's scroll (`pan-y` hands it
+// to the browser, which cancels the pointer), so a write on the press set the
+// damping at the finger's x on the way to a scroll. The finger takes the
+// chart once it has moved TOUCH_SLOP px more across than down, or on its
+// release as a tap; once it has moved that far down it is a scroll, and it
+// writes nothing even where no cancel comes. A mouse or a pen takes the chart
+// on the press.
+const TOUCH_SLOP = 6;
+/** A finger that has not taken the chart: where it went down, and whether it
+ *  has shown itself a scroll. null once it has taken the chart. */
+let finger: { x: number; y: number; scroll: boolean } | null = null;
+
+/** The pointer takes the chart: it writes where it is, and that first write
+ *  glides as a press. Says whether the damping changed. */
+function take(e: PointerEvent): boolean {
+    finger = null;
     fieldEl.value?.setPointerCapture?.(e.pointerId);
     gestureStreaming = true;
     pressing = true;
     const d = hoverAt(e);
+    const changed = d !== null && d !== dampingFraction.value;
     if (d !== null) write(d);
     fieldEl.value?.focus({ preventScroll: true });
+    return changed;
+}
+
+function onPointerDown(e: PointerEvent): void {
+    if (e.button !== 0 || !e.isPrimary || activePointer !== null) return;
+    activePointer = e.pointerId;
+    if (e.pointerType === "touch") finger = { x: e.clientX, y: e.clientY, scroll: false };
+    else take(e);
 }
 
 function onPointerMove(e: PointerEvent): void {
     if (activePointer !== null) {
         if (e.pointerId !== activePointer) return;
+        if (finger) {
+            if (finger.scroll) return;
+            const dx = Math.abs(e.clientX - finger.x);
+            const dy = Math.abs(e.clientY - finger.y);
+            if (dx >= TOUCH_SLOP && dx > dy) take(e);
+            else if (dy >= TOUCH_SLOP) finger.scroll = true;
+            return;
+        }
         const d = hoverAt(e);
         if (d !== null) write(d);
         return;
@@ -595,9 +626,14 @@ function onPointerMove(e: PointerEvent): void {
 
 function onPointerRelease(e: PointerEvent): void {
     if (e.pointerId !== activePointer) return;
+    // A finger lifted where it went down is a tap: it writes now, and its
+    // write still glides as a press (the ball's watcher takes the flag). A
+    // cancel (the browser took the scroll) or a scroll's lift writes nothing.
+    const tapped = finger !== null && !finger.scroll && e.type === "pointerup" && take(e);
+    finger = null;
     activePointer = null;
     gestureStreaming = false;
-    pressing = false;
+    pressing = tapped;
     if (e.pointerType === "touch") hoverZeta.value = null;
 }
 
@@ -860,8 +896,12 @@ function onKeydown(e: KeyboardEvent): void {
 /* KF-C13-01 — at a short chart (the 8rem floor binds on laptop rails) only
    the CURRENT preset keeps its name: the preset tiles above already name
    every preset, and the hollow marks stay as the marks they are. The query
-   reads the chart's own block size. */
-@container (max-height: 10rem) {
+   reads the chart's own block size.
+   FIFTY-FOURTH — and at a narrow one. snappy, smooth and gentle sit within
+   0.35 of damping near the foot, so under 24rem of width their names close
+   to 3 to 11 px apart (250 to 320 px charts, every phone upright and on its
+   side) and "smooth gentle" read as one phrase. */
+@container (max-height: 10rem) or (max-width: 24rem) {
     .spring-heatmap-pip:not(.is-current) > span {
         display: none;
     }

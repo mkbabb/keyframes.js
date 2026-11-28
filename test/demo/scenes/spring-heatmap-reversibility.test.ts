@@ -414,6 +414,68 @@ describe("FIFTY-FOURTH (5a) — the chart mounts on two models, labels its axes 
         }
     });
 
+    // The judge on 06449b14: with `touch-action: pan-y` a vertical swipe over
+    // the chart is the sheet's scroll, yet the press wrote the damping at the
+    // finger's x before the browser took the pan (ζ 1.25 → 1.0 on a scroll).
+    // A finger now writes only once its gesture is known (tap to interact).
+    // Born red on 06449b14.
+    it("a finger writes only once its gesture is known: a swipe the browser scrolls writes nothing; a tap writes on release; a sideways move takes the chart", async () => {
+        const wrapper = mountField(0.5, 1.25);
+        try {
+            const el = wrapper.get('[role="slider"]').element as HTMLElement;
+            vi.spyOn(el, "clientWidth", "get").mockReturnValue(260);
+            vi.spyOn(el, "clientHeight", "get").mockReturnValue(160);
+            vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 260, height: 160 } as DOMRect);
+            el.setPointerCapture = () => {};
+            el.releasePointerCapture = () => {};
+            const fire = (type: string, init: PointerEventInit) =>
+                el.dispatchEvent(
+                    new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, pointerType: "touch", ...init }),
+                );
+
+            // A vertical swipe: down at ζ 0.85's x, a few px of drift down,
+            // then the browser takes the pan and cancels the pointer.
+            fire("pointerdown", { pointerId: 1, clientX: 130, clientY: 80 });
+            await nextTick();
+            expect(wrapper.vm.d, "the press writes nothing").toBe(1.25);
+            fire("pointermove", { pointerId: 1, clientX: 131, clientY: 92 });
+            await nextTick();
+            expect(wrapper.vm.d, "a move mostly down writes nothing").toBe(1.25);
+            fire("pointercancel", { pointerId: 1, clientX: 131, clientY: 92 });
+            await nextTick();
+            expect(wrapper.vm.d, "the scroll leaves the damping").toBe(1.25);
+
+            // A swipe that scrolls with no cancel (nothing to pan): its lift
+            // is not a tap.
+            fire("pointerdown", { pointerId: 4, clientX: 30, clientY: 20 });
+            fire("pointermove", { pointerId: 4, clientX: 31, clientY: 60 });
+            fire("pointerup", { pointerId: 4, clientX: 31, clientY: 60 });
+            await nextTick();
+            expect(wrapper.vm.d, "a scroll's lift leaves the damping").toBe(1.25);
+
+            // A tap: down and up in place writes on the release.
+            fire("pointerdown", { pointerId: 2, clientX: 130, clientY: 80 });
+            await nextTick();
+            expect(wrapper.vm.d).toBe(1.25);
+            fire("pointerup", { pointerId: 2, clientX: 131, clientY: 81 });
+            await nextTick();
+            expect(wrapper.vm.d, "a tap sets the damping").toBe(0.85);
+
+            // A sideways move takes the chart and is tracked from there.
+            fire("pointerdown", { pointerId: 3, clientX: 130, clientY: 80 });
+            fire("pointermove", { pointerId: 3, clientX: 140, clientY: 82 });
+            await nextTick();
+            expect(wrapper.vm.d).toBe(0.9);
+            fire("pointermove", { pointerId: 3, clientX: 260, clientY: 90 });
+            await nextTick();
+            expect(wrapper.vm.d).toBe(DAMPING_AXIS.max);
+            fire("pointerup", { pointerId: 3, clientX: 260, clientY: 90 });
+            expect(wrapper.vm.r).toBe(0.5);
+        } finally {
+            wrapper.unmount();
+        }
+    });
+
     it("a change glides the ball ALONG the curve: every frame of the move stands on it", async () => {
         vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
         const wrapper = mountField(0.5, 0.86);
