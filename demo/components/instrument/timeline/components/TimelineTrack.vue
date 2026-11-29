@@ -622,6 +622,24 @@ const onMarkerKeydown = (event: KeyboardEvent, stop: TimelineStop) => {
     translate: 0 -50%;
 }
 
+/* Reduced motion: the pan row fades in and out, and its height changes at once,
+   with no travel. Its fade and the collapse's ease are utility classes, which
+   glass's `reduced-motion` layer stills to a cut (that layer outranks
+   `utilities`); these unlayered rules give the fade its clock back. Closing,
+   the row keeps its height until the fade has run, then folds at once, so the
+   fade is seen. */
+@media (prefers-reduced-motion: reduce) {
+    .timeline-pan-row {
+        transition-duration: var(--duration-fast);
+    }
+    .timeline-pan-collapse {
+        transition-delay: var(--duration-fast);
+    }
+    .timeline-pan-collapse.grid-rows-\[1fr\] {
+        transition-delay: 0s;
+    }
+}
+
 /* The marker's motion, named property by property (D-12 / K-5). This rule used
    to transition `transform` — and Tailwind 4 writes the INDIVIDUAL `scale`,
    `rotate` and `translate` properties, never the shorthand, so nothing ever set
