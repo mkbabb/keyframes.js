@@ -963,6 +963,33 @@ describe("a hand on the clock inside a blend never ends it in one frame (third r
         expect(starts(m.ch)).toEqual([0, 50, 100]);
         expect(poseNow(m)).toBe(90);
     });
+
+    it("(44) a blend's frames re-render nothing in the pane: the frame reads the edit's result from the press", async () => {
+        // Born red on fc384d1a: each blend frame re-rendered the pane, its
+        // frame block reading the passing mix (a phone at 4x: frames of 42 to
+        // 67 ms after Remove or Undo)
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await frames(30);
+        exposed(m).undo();
+        await nextTick();
+        expect(frameText(m), "the restored stop's own rule, at once").toContain("50% {");
+        expect(frameText(m)).toContain("transform: rotateX(90deg);");
+        await frames(1);
+        let mutations = 0;
+        const watch = new MutationObserver((records) => (mutations += records.length));
+        watch.observe(m.w.find("[data-timeline]").element, { subtree: true, childList: true, characterData: true, attributes: true });
+        const path = [poseNow(m), ...(await film(m, 10))];
+        await nextTick();
+        watch.disconnect();
+        expect(path.filter((v, i) => i > 0 && v !== path[i - 1]).length, "the blend runs").toBeGreaterThanOrEqual(5);
+        expect(mutations, "and the pane is still").toBe(0);
+        await frames(20);
+        expect(poseNow(m)).toBe(90);
+        expect(frameText(m)).toContain("transform: rotateX(90deg);");
+    });
 });
 
 describe("reduced motion: the element fades, it never travels and never cuts (owner's motion law)", () => {

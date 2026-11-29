@@ -133,6 +133,14 @@ const declaredText = (declared: unknown): string | undefined => {
     }
 };
 
+/** How the frame reads the channel while a pose blend runs: as the edit left
+ *  it (a stop's own values, and the pose the blend goes to), not the blend's
+ *  passing mix. */
+export interface FrameView {
+    varsOf: (frame: Frames[number]) => unknown;
+    poseAt: (progress: number) => Record<string, unknown> | null;
+}
+
 /**
  * The frame at `progress`. Resting on a stop it is that stop's rule as value.js
  * parsed it (its declared values re-serialized); anywhere else it is the moment
@@ -143,14 +151,16 @@ export function frameAt(
     animation: KeyframesAnimation<any>,
     progress: number,
     restingOn: ChannelStop | null,
+    view: FrameView | null = null,
 ): ChannelFrame {
     const keys = animation.flatKeys;
-    const computed = sample(animation, progress) ?? {};
+    const computed = view?.poseAt(progress) ?? sample(animation, progress) ?? {};
     const frame = restingOn ? animation.templateFrames.find((f) => f.id === restingOn.id) : undefined;
+    const vars = frame && view ? view.varsOf(frame) : frame?.vars;
     const lines: FrameLine[] = [];
     for (const property of keys) {
         const moment = computed[property];
-        const value = declaredText(atPath(frame?.vars, property)) ?? (moment === undefined ? undefined : String(moment));
+        const value = declaredText(atPath(vars, property)) ?? (moment === undefined ? undefined : String(moment));
         if (value !== undefined) lines.push({ property, value: tidyNumbers(value) });
     }
     return {
@@ -281,12 +291,15 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
 
     const frames = (): Frames => [...getAnimation().templateFrames];
 
-    /** Write the channel's template frames and recompile them in place. */
-    const apply = (next: Frames) => {
+    /** Write the channel's template frames and recompile them in place. A
+     *  blend's own frame is `quiet`: only its mix moved, which the element
+     *  shows and the pane does not (re-rendering the pane on each of them cost
+     *  a phone at 4x frames of 42 to 67 ms). */
+    const apply = (next: Frames, quiet = false) => {
         const animation = getAnimation();
         animation.templateFrames = next;
         animation.parse();
-        revision.value += 1;
+        if (!quiet) revision.value += 1;
     };
     const commit = () => opts.onCommit?.(getAnimation());
 
@@ -335,6 +348,8 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         moved: (was: Frames[number], now: Frames[number]) => void;
         /** The frames as they stand once it lets go. */
         clean: () => Frames;
+        /** The frame block's reading of the channel meanwhile. */
+        view: FrameView;
     }
     let blend: Blend | null = null;
     /** Let a blend in flight go where it stands, its frames clean and nothing
@@ -418,7 +433,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
                 done();
                 return true;
             }
-            apply(kept);
+            apply(kept, true);
             return false;
         };
         /** Whether the clock reached a stop between two frames. */
@@ -449,7 +464,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
                 const pose = u < 1 ? sample(mixer, u * u * (3 - 2 * u)) : null;
                 if (pose) {
                     carrier.vars = shaped(pose) as typeof carrier.vars;
-                    apply(frames());
+                    apply(frames(), true);
                     opts.onBlendFrame?.(holds ? at : null);
                     frame = requestAnimationFrame(step);
                     return;
@@ -461,7 +476,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
                 // the pose the blend went to, and leaves if nothing changes
                 mixed = true;
                 carrier.vars = shaped(to) as typeof carrier.vars;
-                apply(frames());
+                apply(frames(), true);
                 if (leftUnseen()) return;
                 opts.onBlendFrame?.(null);
             }
@@ -480,6 +495,10 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
                 if (carrier === was) carrier = now;
             },
             clean: () => without().map((f) => (f === carrier ? { ...f, vars: declared } : f)),
+            view: {
+                varsOf: (f) => (f === carrier ? declared : f.vars),
+                poseAt: (p) => (Math.abs(p - at) * 100 <= STOP_REST_EPSILON ? to : null),
+            },
         };
         opts.onBlendFrame?.(at);
         // reduced motion: the old pose holds until the element is unseen, and
@@ -664,7 +683,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
          *  (only a held playhead rests on a stop and shows its rule). */
         frameAt: (progress: number, rest = true) => {
             void revision.value;
-            return frameAt(getAnimation(), progress, rest ? restingStop(progress) : null);
+            return frameAt(getAnimation(), progress, rest ? restingStop(progress) : null, blend?.view ?? null);
         },
         boundsOf,
         move,

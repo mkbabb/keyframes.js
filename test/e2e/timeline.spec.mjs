@@ -134,13 +134,24 @@ function stepsOf(rows) {
  *  does not hang on the harness's timing (a late press would find the blend
  *  nearly done, and a cut too short to see). */
 async function dieOnBeats(page, beats, frames = 60) {
-    const rows = await page.evaluate(
+    return stepsOf((await framesOnBeats(page, beats, frames)).map((r) => r.tf));
+}
+/** As `dieOnBeats`, each frame's transform and how much of the die shows. */
+async function framesOnBeats(page, beats, frames = 60) {
+    return page.evaluate(
         ({ beats, frames }) =>
             new Promise((resolve) => {
                 const die = document.querySelector(".cube-stage .cube");
                 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+                const key = (el, init) => el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init }));
                 const acts = {
                     remove: () => document.querySelector('[data-timeline-verb="remove"]').click(),
+                    // Enter on the last keyframe: a "go there", as a tap is
+                    enterLast: () => key([...document.querySelectorAll(".timeline-stop")].at(-1), { key: "Enter" }),
+                    play: () => document.querySelector('[aria-label="Play animation"]').click(),
+                    // Shift+Right on the keyframe the playhead rests on
+                    keymove: () =>
+                        key(document.querySelector('.timeline-stop[data-state="current"]'), { key: "ArrowRight", shiftKey: true }),
                     add: () => document.querySelector('[data-timeline-verb="add"]').click(),
                     undo: () =>
                         document.body.dispatchEvent(
@@ -161,7 +172,9 @@ async function dieOnBeats(page, beats, frames = 60) {
                 const out = [];
                 let n = 0;
                 const tick = () => {
-                    out.push(getComputedStyle(die).transform);
+                    let shown = 1;
+                    for (let e = die; e; e = e.parentElement) shown *= Number(getComputedStyle(e).opacity);
+                    out.push({ tf: getComputedStyle(die).transform, shown });
                     for (const beat of beats) if (beat.frame === n) acts[beat.act]();
                     n += 1;
                     if (n <= frames) requestAnimationFrame(tick);
@@ -171,7 +184,34 @@ async function dieOnBeats(page, beats, frames = 60) {
             }),
         { beats, frames },
     );
-    return stepsOf(rows);
+}
+
+/** Paused, a keyframe added at 40 % and moved to 70 % by keys (so the motion
+ *  bends there), and the playhead resting on it. */
+async function bentOnStop(page, touch = false) {
+    await trackBox(page);
+    const press = async (loc) => {
+        const b = await loc.boundingBox();
+        if (touch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+        else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    const pause = page.locator('[aria-label="Pause animation"]').first();
+    if (await pause.count()) await press(pause);
+    await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+    await trackBox(page);
+    const p40 = await pointAt(page, 40);
+    if (touch) await page.touchscreen.tap(p40.x, p40.y);
+    else await page.mouse.click(p40.x, p40.y);
+    await page.waitForTimeout(500);
+    await press(page.locator('[data-timeline-verb="add"]').first());
+    await page.waitForTimeout(400);
+    const added = page.locator(".timeline-stop").nth(1);
+    await added.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+    await page.waitForTimeout(400);
+    await press(added);
+    await expect(added).toHaveAttribute("aria-current", "true");
+    await page.waitForTimeout(600);
 }
 
 /** Record the die's transform and how much of it shows (its opacity times
@@ -371,6 +411,53 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
         expect(readd.filter((d) => d > 0.05).length, `it moved: ${show(readd)}`).toBeGreaterThanOrEqual(5);
         expect(Math.max(...readd), `no frame leaps: ${show(readd)}`).toBeLessThan(45);
     });
+
+    test("a hand on the clock inside a blend never ends it in one frame; a key's move at rest blends", async ({ page }) => {
+        await page.goto(at("/cube?pane=timeline"));
+        await bentOnStop(page);
+        const show = (steps) => steps.map((d) => d.toFixed(1)).join(" ");
+        const restOnStop = async () => {
+            const stop = page.locator(".timeline-stop").nth(1);
+            const sb = await stop.boundingBox();
+            await page.mouse.click(sb.x + sb.width / 2, sb.y + sb.height / 2);
+            await expect(stop).toHaveAttribute("aria-current", "true");
+            await page.waitForTimeout(600);
+        };
+
+        // Remove, then Enter on the last keyframe nine frames into its blend
+        // (about 150 ms): fc384d1a ended the blend in one frame (58° at 1440)
+        const walk = await dieOnBeats(page, [
+            { frame: 1, act: "remove" },
+            { frame: 9, act: "enterLast" },
+        ]);
+        expect(walk.filter((d) => d > 0.05).length, `it moved: ${show(walk)}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...walk), `no frame leaps: ${show(walk)}`).toBeLessThan(35);
+        await expect(page.locator(".timeline-stop").last()).toHaveAttribute("aria-current", "true");
+
+        // the stop back, the playhead on it: Remove, then Play nine frames in
+        // (fc384d1a: 44° in one frame)
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect(page.locator(".timeline-stop")).toHaveCount(3);
+        await page.waitForTimeout(400);
+        await restOnStop();
+        const play = await dieOnBeats(page, [
+            { frame: 1, act: "remove" },
+            { frame: 9, act: "play" },
+        ]);
+        expect(Math.max(...play), `no frame leaps: ${show(play)}`).toBeLessThan(30);
+        await page.locator('[aria-label="Pause animation"]').first().click();
+        await page.waitForTimeout(500);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect(page.locator(".timeline-stop")).toHaveCount(3);
+        await page.waitForTimeout(400);
+        await restOnStop();
+
+        // Shift+Right on the keyframe the playhead rests on: the pose blends
+        // (fc384d1a: 41° in one frame)
+        const moved = await dieOnBeats(page, [{ frame: 1, act: "keymove" }]);
+        expect(moved.filter((d) => d > 0.05).length, `it moved: ${show(moved)}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...moved), `no frame leaps: ${show(moved)}`).toBeLessThan(15);
+    });
 });
 
 test.describe("phone (390x844, touch)", () => {
@@ -455,5 +542,38 @@ test.describe("phone (390x844, touch), reduced motion", () => {
         await expect(added).toHaveAttribute("aria-current", "true");
         await page.waitForTimeout(600);
         expectFadeThrough(await diePoses(page, () => page.locator('[data-timeline-verb="remove"]').first().tap()), "Remove");
+    });
+
+    test("a tap inside the fade, or a key's move at rest, changes the die's pose only while it is unseen", async ({ page }) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(at("/cube?pane=timeline&sheet=1"));
+        await bentOnStop(page, true);
+        const unseenOnly = (rows, what) => {
+            const trace = rows.map((r) => r.shown.toFixed(2)).join(" ");
+            const changes = rows.filter((r, i) => i > 0 && r.tf !== rows[i - 1].tf);
+            expect(changes.length, `${what}: the die takes the new pose`).toBeGreaterThanOrEqual(1);
+            expect(Math.max(...changes.map((r) => r.shown)), `${what}: it turns only while unseen (${trace})`).toBeLessThan(0.05);
+            expect(rows.at(-1).shown, `${what}: and it is back`).toBeGreaterThan(0.95);
+        };
+        // Remove, then Enter on the last keyframe five frames in, while the die
+        // fades out (fc384d1a: 135° while 70 % of it showed)
+        unseenOnly(
+            await framesOnBeats(page, [
+                { frame: 1, act: "remove" },
+                { frame: 5, act: "enterLast" },
+            ]),
+            "Remove, then a tap",
+        );
+        await expect(page.locator(".timeline-stop").last()).toHaveAttribute("aria-current", "true");
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect(page.locator(".timeline-stop")).toHaveCount(3);
+        await page.waitForTimeout(500);
+        const stop = page.locator(".timeline-stop").nth(1);
+        const sb = await stop.boundingBox();
+        await page.touchscreen.tap(sb.x + sb.width / 2, sb.y + sb.height / 2);
+        await expect(stop).toHaveAttribute("aria-current", "true");
+        await page.waitForTimeout(600);
+        // Shift+Right on the keyframe the playhead rests on (fc384d1a: 41°, all of it showing)
+        unseenOnly(await framesOnBeats(page, [{ frame: 1, act: "keymove" }]), "a key's move");
     });
 });
