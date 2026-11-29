@@ -22,7 +22,6 @@ describe("KF-C3-15 — the stored bucket's defaults", () => {
         } as never;
         const controls = getStoredAnimationGroupControlOptions("cube");
         expect(controls.isControlsPanelOpen).toBe(true);
-        expect(controls.isTimelineExpanded).toBe(false);
         expect(controls.selectedControl).toBe("timeline");
         expect(controls.selectedAnimation).toBeNull();
     });

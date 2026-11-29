@@ -113,7 +113,6 @@ const stored = (): StoredAnimationGroupControlOptions =>
             keyframes: "",
             addKeyframes: "",
         },
-        isTimelineExpanded: false,
         isControlsPanelOpen: true,
     }) as StoredAnimationGroupControlOptions;
 

@@ -171,7 +171,6 @@ const storedOptions = (
             keyframes: "",
             addKeyframes: "",
         },
-        isTimelineExpanded: false,
         isControlsPanelOpen: true,
         ...over,
     }) as StoredAnimationGroupControlOptions;
@@ -256,7 +255,7 @@ describe("X.KF.W13X.transport — the transport dock", () => {
     });
 
     it("(6) UIA-KF-153 · UIA-KF-283 — no timeline Collapse chip and no inert 'Timeline' label in the transport", () => {
-        const w = mountTransport(storedOptions({ isTimelineExpanded: true }));
+        const w = mountTransport(storedOptions({ selectedControl: "timeline" }));
         expect(w.element.querySelector('[aria-label^="Fold timeline"]')).toBeNull();
         const labels = [...w.element.querySelectorAll("span")].filter((s) => s.textContent?.trim() === "Timeline");
         expect(labels).toHaveLength(0);

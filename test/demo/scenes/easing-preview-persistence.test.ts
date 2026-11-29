@@ -96,7 +96,6 @@ beforeAll(async () => {
                     keyframes: "",
                     addKeyframes: "",
                 },
-                isTimelineExpanded: false,
                 isControlsPanelOpen: true,
                 ballPreview: "hidden",
             },

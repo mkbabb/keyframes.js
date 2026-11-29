@@ -33,7 +33,6 @@ const stored = (selectedControl: string): StoredAnimationGroupControlOptions =>
             keyframes: "",
             addKeyframes: "",
         },
-        isTimelineExpanded: false,
         isControlsPanelOpen: true,
     });
 

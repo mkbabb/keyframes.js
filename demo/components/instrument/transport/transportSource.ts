@@ -17,7 +17,7 @@
 // the transport never needs an impersonating group).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import type { InjectionKey } from "vue";
+import { watch, type InjectionKey } from "vue";
 import type { ChannelHandle } from "@composables/scene-facility";
 
 /** One transport channel — the members of the app-side `ChannelHandle`
@@ -38,6 +38,42 @@ export type TransportChannel = Pick<
  *  every frame the group paints. Returns the unsubscribe. */
 export type ObserveGroupPaints = (listener: () => void) => () => void;
 export const GROUP_PAINTS_KEY: InjectionKey<ObserveGroupPaints> = Symbol("groupPaints");
+
+/** What a paint source needs of a group: its `onRender`. */
+interface PaintingGroup {
+    onRender(listener: (t: number) => void): () => void;
+}
+
+/**
+ * The paints of the group the host holds NOW. The shell keeps one controls
+ * host for its life and hands it each scene's group as the scene binds (a
+ * hard load starts on an empty placeholder group), while a read-back mounted
+ * under it subscribes once. A read-back that kept the group it mounted with
+ * heard nothing the scene's own group painted: on a phone the dock's Time
+ * stayed at the old time after a Timeline seek while paused, then leapt to it
+ * on the first frame of Play. Each subscription follows the host's group, and
+ * its unsubscribe ends both. Call it in the reader's setup (the follow lives
+ * in the reader's scope).
+ */
+export function followGroupPaints(getGroup: () => PaintingGroup): ObserveGroupPaints {
+    return (listener) => {
+        let off = getGroup().onRender(listener);
+        const stop = watch(
+            getGroup,
+            (group) => {
+                off();
+                off = group.onRender(listener);
+                // the new group's pose is not the old one's: read it now
+                listener();
+            },
+            { flush: "sync" },
+        );
+        return () => {
+            stop();
+            off();
+        };
+    };
+}
 
 /**
  * KF-M1 (value.js COHESION §0hm) — the phone sheet's reserve on the stage,
