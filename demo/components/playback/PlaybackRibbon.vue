@@ -129,7 +129,8 @@
                                  arrow there means "alternate"), flipped under
                                  Reverse, at the eye disc's glyph rung (half the disc).
                                  Its mirror stands under it for reduced motion,
-                                 where the two cross-fade (`.reverse-glyphs`). -->
+                                 where the two swap by a fade, one at a time
+                                 (`.reverse-glyphs`). -->
                             <span class="reverse-glyphs" aria-hidden="true">
                                 <component
                                     :is="OPTION_GLYPHS.reverse"

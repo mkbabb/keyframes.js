@@ -151,11 +151,14 @@
     }
 }
 
-/* Reverse's arrow flips with its pressed state. Under reduced motion it does
-   not turn: the arrow and its mirror, stacked in one cell, cross-fade in place
-   (the flip is a utility transition, which glass's `reduced-motion` layer
-   stills to a cut; that layer outranks `utilities`, these rules do not sit in
-   a layer). */
+/* Reverse's arrow flips with its pressed state: it narrows to a line, then
+   widens mirrored. Under reduced motion it does not turn: the arrow and its
+   mirror, stacked in one cell, swap by opacity in place, one at a time (the
+   leaving one fades out, then the arriving one fades in), as the flip shows
+   one arrow at a time. Both at once would read as the two-way arrow, which
+   means "alternate" in the pane. The flip is a utility transition, which
+   glass's `reduced-motion` layer stills to a cut; that layer outranks
+   `utilities`, and these rules sit in no layer. */
 .reverse-glyphs {
     display: grid;
 }
@@ -168,10 +171,15 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .reverse-glyphs > * {
-        transition: opacity var(--duration-fast) var(--ease-standard, ease);
+        transition: opacity calc(var(--duration-fast) / 2) var(--ease-out) calc(var(--duration-fast) / 2);
     }
     .reverse-glyphs [data-glyph="flip"] {
         scale: none;
+    }
+    [aria-pressed="true"] .reverse-glyphs [data-glyph="flip"],
+    [aria-pressed="false"] .reverse-glyphs [data-glyph="mirrored"] {
+        transition-delay: 0s;
+        transition-timing-function: var(--ease-in);
     }
     [aria-pressed="true"] .reverse-glyphs [data-glyph="flip"] {
         opacity: 0;
