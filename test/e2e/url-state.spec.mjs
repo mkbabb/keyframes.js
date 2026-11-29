@@ -248,4 +248,19 @@ test.describe("on a phone", () => {
         await rest(page);
         expect((await query(page)).path).toBe("/");
     });
+
+    // The perf study's kf-4 (27 Nov): `#/cube?play=0` read paused while the
+    // die turned 72° a second, until the tab was hidden and shown.
+    test("a link that says paused (play=0) holds the die still while the transport offers Play", async ({ page }) => {
+        await openLink(page, "/cube?play=0");
+        await page.waitForSelector('[aria-label="Play animation"], [aria-label="Pause animation"]', { timeout: 20_000 });
+        await rest(page, 1500);
+        const spin = () => page.evaluate(() => document.querySelector(".cube-stage .cube")?.style.transform ?? "");
+        const a = await spin();
+        await page.waitForTimeout(1000);
+        const b = await spin();
+        expect(await page.locator('[aria-label="Play animation"]').count(), "the transport offers Play").toBeGreaterThan(0);
+        expect(b, "the die's spin over a second of a paused link").toBe(a);
+        expect((await query(page)).play, "the link keeps saying paused").toBe("0");
+    });
 });

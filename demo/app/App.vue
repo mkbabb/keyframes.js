@@ -130,13 +130,16 @@
 // non-scoped partial is the smallest shared scope for every brand-mark consumer
 // App.vue mounts (header logo, CubeScene hover-card logo, CubeTarget cube face).
 import "@styles/brand.css";
-// S.G2 S11 — the demo carries NO `::view-transition-*` CSS of its own (fold row
-// 5 backlog). The animation glyphs that
-// paint the scene swap are glass-ui-owned (its `view-transition.css`, loaded via
-// `@import "@mkbabb/glass-ui/styles"`): the swap is glass's `lateral` route type
-// over the `gl-route-window` scene host (useSceneTransition). The former Q.WC3
-// demo-side `scene-transition.css` (typed `forward`/`backward` slide keyframes)
-// was demo-side VT residue the gate forbids, and stays deleted.
+// FIFTY-FOURTH I — a page's own parts (the controls pane, Home's start screen)
+// go fully out, then the new page's come fully in (@styles/page-swap.css).
+import "@styles/page-swap.css";
+// S.G2 S11 — the scene swap is glass's `lateral` route type over the
+// `gl-route-window` scene host (useSceneTransition), its look glass's
+// (`view-transition.css`, loaded via `@import "@mkbabb/glass-ui/styles"`). The
+// site's own share is the docks (dock-swap.css), the die (CubeTarget.css) and
+// the page's parts (page-swap.css). The former Q.WC3 demo-side
+// `scene-transition.css` (typed `forward`/`backward` slide keyframes) stays
+// deleted.
 
 import {
     computed,
@@ -515,8 +518,12 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
    full sharpness (served: hiding the name alone took the paper's line contrast
    inside the square plate from 26.5 to 0). `:active-view-transition` matches
    from `startViewTransition()` until the transition ends, which covers the old
-   state's capture and the new state's, so the morph is unchanged. */
-:root:active-view-transition .scene-host {
+   state's capture and the new state's, so the morph is unchanged.
+   Every name and rule a page change sets is scoped to the page change's own
+   type, `kf-page` (useSceneTransition), never to any View Transition: glass's
+   theme flip is one too, and a dock named for its 200 ms is a backdrop root
+   that blurs nothing behind it (glass BM, keyframes note, question 5). */
+:root:active-view-transition-type(kf-page) .scene-host {
     view-transition-name: gl-route-window;
 }
 /* LAST-TEN KF-15 / KF-24 — the shared elements of a scene swap (the die,
@@ -526,9 +533,25 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
    the view-transition pseudo-elements inherit them from the root. `:global`:
    a scoped `:root` selector carries this file's attribute and matches no
    root. */
-:global(:root:active-view-transition) {
+:global(:root:active-view-transition-type(kf-page)) {
     --vt-duration: var(--route-lateral-clock);
     --vt-ease: var(--route-lateral-spring);
+}
+/* FORTY-SIXTH A (reduced motion is a fade, never a cut) — under reduced
+   motion a swap is one fade of the page (useSceneTransition), so nothing in
+   it is named: a named element would stand at its new place at once, its two
+   images over each other (glass's reduced-motion sheet sets each group's
+   animation to none). */
+@media (prefers-reduced-motion: reduce) {
+    :global(:root:active-view-transition-type(kf-page) *) {
+        view-transition-name: none !important;
+    }
+    /* The new page's image waits unseen for its fade, which starts once the
+       transition is ready: without this it stood at full strength in the
+       frame before the fade (read 1, then 0, then rising). */
+    :global(:root:active-view-transition-type(kf-page)::view-transition-new(root)) {
+        opacity: 0;
+    }
 }
 
 /* X.KF.W13W.m (OA-64) · KF-M1 — below lg the stage sits on the page gutter at

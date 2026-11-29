@@ -26,7 +26,7 @@ describe("the scene swap is lateral, signed by dock order", () => {
         expect(routeDirection("spring", "spring")).toBe(0);
     });
 
-    it("types the platform transition lateral and sets the direction while it runs", async () => {
+    it("types the platform transition lateral and the site's own kf-page, and sets the direction while it runs", async () => {
         let release!: () => void;
         const finished = new Promise<void>((r) => (release = r));
         const seen: Array<{ types: readonly string[] | undefined; direction: string }> = [];
@@ -53,7 +53,7 @@ describe("the scene swap is lateral, signed by dock order", () => {
         );
         await run("cube");
         await flushPromises();
-        expect(seen).toEqual([{ types: ["lateral"], direction: "-1" }]);
+        expect(seen).toEqual([{ types: ["lateral", "kf-page"], direction: "-1" }]);
         release();
         await flushPromises();
         expect(document.documentElement.style.getPropertyValue("--route-direction")).toBe("");

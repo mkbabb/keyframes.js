@@ -1,0 +1,93 @@
+/* FIFTY-FOURTH I ("transition animation going from page to page, like cube to
+   home ... not well defined--they should be proper and FULLY in and out").
+
+   Glass's lateral route never draws the old page (`::view-transition-old(root)`
+   is at opacity 0): what belongs to one page only and is not named left in the
+   swap's first frame. At 1440 the cube's controls pane vanished between two
+   frames on the way to Home, and Home's headline stood at full strength under
+   the cube's empty pane on the way back, then the two faded across each
+   other. So a page's own parts are named while a swap runs, and the swap
+   takes them fully out, then fully in (motion canon P0a, in against out):
+
+   - a part that leaves fades out on about six tenths of the entrance
+     (0.45 of the route's 210 ms clock: 95 ms), and does not slide back;
+   - a part that arrives waits until the leaving one is mostly gone (0.3 of the
+     clock) and fades in over the rest (147 ms), rising 6 px;
+   - a part on both pages (the cube's pane to the easing's) does both: its
+     group moves between the two boxes, the old content out, then the new in.
+
+   The parts: the controls pane (the desk's rail; the phone's sheet, below) and
+   Home's start screen (EditorShell). The docks carry their own look
+   (dock-swap.css); the die is named in CubeTarget.css and drawn once, below.
+   Under reduced motion nothing is named (App.vue): the swap is one fade of
+   the page. These rules are global: a scoped sheet's attribute never matches
+   a View-Transition pseudo-element. */
+
+:root:active-view-transition-type(kf-page) .controls-pane-wrapper {
+    view-transition-name: kf-page-pane;
+    view-transition-class: kf-page-part;
+}
+
+/* A landscape phone's side sheet (an upright phone's, when open) is glass's
+   frosted plate (`--glass-blur-floating`). The platform carries a captured
+   element's backdrop-filter on its group, at full strength for the whole
+   swap: the leaving sheet's image faded in 95 ms and its frost stood on, a
+   plate of blurred page with no sheet in it until the swap ended (844 x 390,
+   the cube to Home). The frost goes on the sheet's images instead, so it
+   leaves and arrives with them. A sheet that waits for its controls
+   (`data-awaiting`) is not named: it arrives after the swap, whole. */
+:root:active-view-transition-type(kf-page) .controls-drawer-content:not([data-awaiting]) {
+    view-transition-name: kf-page-sheet;
+    view-transition-class: kf-page-part;
+}
+
+::view-transition-group(kf-page-sheet) {
+    backdrop-filter: none;
+}
+
+::view-transition-old(kf-page-sheet),
+::view-transition-new(kf-page-sheet) {
+    backdrop-filter: var(--glass-blur-floating);
+    border-radius: var(--radius-3xl);
+}
+
+:root:active-view-transition-type(kf-page) .start-screen {
+    view-transition-name: kf-page-start;
+    view-transition-class: kf-page-part;
+}
+
+::view-transition-group(.kf-page-part) {
+    animation-duration: var(--vt-duration);
+    animation-timing-function: var(--vt-ease);
+}
+
+::view-transition-old(.kf-page-part) {
+    animation: gl-vt-route-out calc(var(--vt-duration) * 0.45) var(--ease-out) both;
+}
+
+::view-transition-new(.kf-page-part) {
+    animation: kf-page-part-in calc(var(--vt-duration) * 0.7) var(--ease-out) calc(var(--vt-duration) * 0.3) both;
+}
+
+@keyframes kf-page-part-in {
+    from {
+        opacity: 0;
+        translate: 0 6px;
+    }
+}
+
+/* ONE DIE. On both pages the die's group glides between its two places, and
+   its two images (the die as it stood, at one roll, and the live die, at
+   another) cross-faded over the whole glide: two dice, offset, each at half
+   strength (production, cube to Home at 1440). The die is the same thing on
+   both pages, so only its live image is drawn; the group's glide carries it.
+   A die on one page only keeps glass's own rise and fade. */
+::view-transition-old(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 0;
+}
+
+::view-transition-new(kf-subject):not(:only-child) {
+    animation: none;
+    opacity: 1;
+}
