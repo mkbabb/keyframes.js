@@ -16,7 +16,7 @@
  *      snap there: no transition, the docks and the die changed between two
  *      frames.
  *   3. The press is answered: only a closing list, menu or dialog holds the
- *      swap for its exit. The pressed dock seat is a tooltip's trigger, which
+ *      swap, until glass says its leave has finished. The pressed dock seat is a tooltip's trigger, which
  *      reka marks `data-state="closed"`, and its own press and hover
  *      transitions (200 and 300 ms) held every press before the swap began.
  *
@@ -166,22 +166,22 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
         seat.remove();
     });
 
-    it("waits for a closing list's exit, then starts", async () => {
+    it("waits for a closing list's leave, then starts", async () => {
+        // glass keys the list's content (`data-leave-key`), reka marks it
+        // closed while it leaves, and glass sends `leave-finished` from it
+        // once the leave's last frame has run (glass 11.1.1).
         const list = document.createElement("div");
         list.setAttribute("role", "listbox");
+        list.setAttribute("data-leave-key", "v-list");
         list.setAttribute("data-state", "closed");
-        const row = document.createElement("div");
-        list.append(row);
         document.body.append(list);
-        const exit = running(row);
-        document.getAnimations = () => [exit.animation];
         const s = switcher();
         const going = s.run("cube");
         await flushPromises();
         frame();
         await flushPromises();
         expect(s.started(), "while the list fades").toBe(0);
-        exit.end();
+        list.dispatchEvent(new CustomEvent("leave-finished", { bubbles: true, composed: true, detail: { kind: "select" } }));
         await going;
         expect(s.started(), "once it has faded").toBe(1);
         list.remove();
