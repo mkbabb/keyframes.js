@@ -224,6 +224,10 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
             expect(shown()).toEqual(ALL_NAMES);
             // The hold goes once the landed rows have settled (a few frames).
             await vi.waitFor(() => expect(drawer.style.minBlockSize).toBe(""), { timeout: 2000 });
+            // and the grid, kept clear while its rows swapped, fades back in:
+            // nothing leaves it hidden.
+            await settle();
+            expect(host.querySelector<HTMLElement>(".specimen-grid-group")!.style.opacity).toBe("");
         } finally {
             Object.defineProperty(Element.prototype, "animate", instant);
             app.unmount();
@@ -299,6 +303,7 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
             expect(to).toMatchObject({ minBlockSize: "252px", maxBlockSize: "252px" });
             expect(Number(eases[0]!.opts.duration)).toBeGreaterThanOrEqual(200);
             expect(Number(eases[0]!.opts.duration)).toBeLessThanOrEqual(450);
+            expect(host.querySelector<HTMLElement>(".specimen-grid-group")!.style.opacity, "the grid shows").toBe("");
         } finally {
             Object.defineProperty(Element.prototype, "animate", instant);
             app.unmount();

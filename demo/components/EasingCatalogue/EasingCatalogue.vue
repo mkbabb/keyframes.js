@@ -658,14 +658,19 @@ const swapRows = async (
     if (group && fades) {
         const from = Number.parseFloat(getComputedStyle(group).opacity) || 0;
         for (const a of group.getAnimations()) a.cancel();
-        await group
-            .animate([{ opacity: from }, { opacity: 0 }], {
-                duration: tokenMs("--duration-control", 120) * from,
-                easing,
-                fill: "forwards",
-            })
-            .finished.catch(() => undefined);
+        const out = group.animate([{ opacity: from }, { opacity: 0 }], {
+            duration: tokenMs("--duration-control", 120) * from,
+            easing,
+            fill: "forwards",
+        });
+        await out.finished.catch(() => undefined);
         if (!live()) return;
+        // The grid stays clear by its own style while its rows swap and land,
+        // never by a filling animation held across that wait: held so through
+        // the settle, the grid at times came back at opacity 0 once its
+        // fade-in ended (on a loaded machine), its rows gone from the picker.
+        group.style.opacity = "0";
+        out.cancel();
     }
     apply();
     await nextTick();
@@ -681,6 +686,7 @@ const swapRows = async (
     swapping = false;
     if (!group || !fades) return;
     for (const a of group.getAnimations()) a.cancel();
+    group.style.opacity = "";
     group.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: tokenMs("--duration-fast", 200),
         easing,
