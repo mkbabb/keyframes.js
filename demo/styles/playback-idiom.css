@@ -151,6 +151,36 @@
     }
 }
 
+/* Reverse's arrow flips with its pressed state. Under reduced motion it does
+   not turn: the arrow and its mirror, stacked in one cell, cross-fade in place
+   (the flip is a utility transition, which glass's `reduced-motion` layer
+   stills to a cut; that layer outranks `utilities`, these rules do not sit in
+   a layer). */
+.reverse-glyphs {
+    display: grid;
+}
+.reverse-glyphs > * {
+    grid-area: 1 / 1;
+}
+.reverse-glyphs [data-glyph="mirrored"] {
+    scale: -1 1;
+    opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .reverse-glyphs > * {
+        transition: opacity var(--duration-fast) var(--ease-standard, ease);
+    }
+    .reverse-glyphs [data-glyph="flip"] {
+        scale: none;
+    }
+    [aria-pressed="true"] .reverse-glyphs [data-glyph="flip"] {
+        opacity: 0;
+    }
+    [aria-pressed="true"] .reverse-glyphs [data-glyph="mirrored"] {
+        opacity: 1;
+    }
+}
+
 /* The time scrub is a timeline: on a coarse pointer it answers a finger over
    glass's larger touch band (its documented token; the rail's look does not
    change). */

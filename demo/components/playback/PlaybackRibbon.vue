@@ -127,16 +127,21 @@
                                  its verb in the pane's own vocabulary: the
                                  direction table's "reverse" glyph (the two-way
                                  arrow there means "alternate"), flipped under
-                                 Reverse, at the eye disc's glyph rung (half the disc). -->
-                            <component
-                                :is="OPTION_GLYPHS.reverse"
-                                :data-glyph-motion="OPTION_GLYPH_MOTION.reverse"
-                                :class="[
-                                    'playback-glyph transition-transform duration-fast',
-                                    userReversed ? 'scale-x-[-1]' : '',
-                                ]"
-                                aria-hidden="true"
-                            />
+                                 Reverse, at the eye disc's glyph rung (half the disc).
+                                 Its mirror stands under it for reduced motion,
+                                 where the two cross-fade (`.reverse-glyphs`). -->
+                            <span class="reverse-glyphs" aria-hidden="true">
+                                <component
+                                    :is="OPTION_GLYPHS.reverse"
+                                    :data-glyph-motion="OPTION_GLYPH_MOTION.reverse"
+                                    data-glyph="flip"
+                                    :class="[
+                                        'playback-glyph transition-transform duration-fast',
+                                        userReversed ? 'scale-x-[-1]' : '',
+                                    ]"
+                                />
+                                <component :is="OPTION_GLYPHS.reverse" data-glyph="mirrored" class="playback-glyph" />
+                            </span>
                             <span class="sr-only">Reverse</span>
                         </Button>
                     </TooltipTrigger>
