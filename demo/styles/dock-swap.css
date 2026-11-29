@@ -7,17 +7,25 @@
 
    - A dock that grows or shrinks (the root's `data-dock-grows` /
      `data-dock-shrinks`, @app/dock/dockSwap) draws one plate image, the
-     wider, at its own size, cut to the group's capsule while the group's box
-     glides from the old width to the new: the capsule's cut of a uniform
-     plate is the plate at every width between. The cut would take the
-     plate's halo off, so the group carries it.
+     wider, at its own size, cut to a capsule that glides from the old width
+     to the new: the capsule's cut of a uniform plate is the plate at every
+     width between. The cut is two nested clips that only translate (see
+     "The glide is the compositor's" below), and its halo is a drop-shadow of
+     the window they leave.
    - A dock whose width holds draws its two images at their own size,
      centred, and they cross-fade. The UA's default sized each image by the
      group's width at its own aspect, so the old dock was magnified to the
      new width (1.4x at 1440) and cross-faded with it: two docks.
    - A seat on both pages glides from its old place to its new one at its own
-     size (the group's move). A seat on one page only fades where it stands:
-     out at once, in once the plate has come to it, never outside the plate.
+     size (the group's move), its images drawn at their own size, centred
+     (sized by the group's width, "Rotations" was drawn at half size over "≡"
+     and then popped to full size). A seat on one page only fades where it
+     stands: out at once, in once the plate has come to it, never outside the
+     plate. A seat whose face changes (`data-dock-trade`: the scene seat's
+     "Cube" to "Home", Play to Pause) trades on the same clock: its old face
+     out (gone by 2/5), its new one in from 1/4, so neither is above half
+     strength while the other shows (the canon's P0a, in against out, 4) and
+     the seat is never empty for more than a frame.
    - A dock glass is opening or folding as the page changes (the press's own
      hover or tap opens the folded transport; Play on a phone folds the open
      dock: the root's `data-dock-live`) draws one image, at its own size: its
@@ -30,9 +38,26 @@
      the hold already open (the circle, then the bar) or already folded. So
      one that opens or folds (`data-dock-opens`, `data-dock-folds`) is cut to
      a capsule that glides from the width it was painted at before the hold
-     (`--kf-dock-from-<name>`) to its box. The group's own box can stand at
-     the new width from the start (glass's morph scales the plate), so the
-     cut is the image-pair's, and the halo follows the cut.
+     to its box, or, as it folds, to the circle glass folds it to; a folding
+     dock's old image trades with the live circle across the glide's middle,
+     so its words are gone before the capsule is a circle.
+   - THE GLIDE IS THE COMPOSITOR'S (O48 judge, K-1). Chromium animates
+     neither a group's width nor a `clip-path` on the compositor (O60,
+     measured: a 500 ms task froze both while a transform ran on), so a long
+     frame inside the glide held the plate at its old width while the seats
+     moved on, then landed the width in one painted frame. A gliding dock
+     (`data-dock-glides`) is therefore cut by two nested clips that only move:
+     the group (`overflow: clip`, the stadium's radius) holds the capsule's
+     left end, its image-pair (the same) the right end, and the plate's image
+     moves back by as much, so it stands still. Every leg is a `translate`
+     on the route's clock and spring (`--vt-duration`, `--vt-ease`), so the
+     compositor runs it through any frame the page's own work makes long.
+     @app/dock/dockSwap writes the geometry (`--kf-dock-<key>-<name>`):
+     the group's span and the plate's height, and each leg's from and to.
+     The site still keeps its own long tasks out of the glide (the controls
+     pane's host and Home's wash arrive once the swap has finished,
+     @utils/viewTransition): the die and everything else the page draws run
+     on the main thread.
 
    This is the site's bridge until glass's seat glide (G3: "a seat change
    glides the width and crosses the seats"); with it, the docks leave the
@@ -40,24 +65,14 @@
    (`--vt-duration`, `--vt-ease`, App.vue), through glass's list-item group. */
 
 ::view-transition-old(.kf-dock),
-::view-transition-new(.kf-dock) {
+::view-transition-new(.kf-dock),
+::view-transition-old(.kf-dock-seat),
+::view-transition-new(.kf-dock-seat) {
     inline-size: auto;
     block-size: auto;
     inset-inline-start: 50%;
     inset-block-start: 50%;
     transform: translate(-50%, -50%);
-}
-
-html:is([data-dock-grows~="chrome-dock"], [data-dock-shrinks~="chrome-dock"])::view-transition-group(chrome-dock),
-html:is([data-dock-grows~="transport-dock"], [data-dock-shrinks~="transport-dock"])::view-transition-group(transport-dock) {
-    border-radius: var(--radius-stadium, 9999px);
-    box-shadow: var(--shadow-dock);
-}
-
-html:is([data-dock-grows~="chrome-dock"], [data-dock-shrinks~="chrome-dock"])::view-transition-image-pair(chrome-dock),
-html:is([data-dock-grows~="transport-dock"], [data-dock-shrinks~="transport-dock"])::view-transition-image-pair(transport-dock) {
-    overflow: clip;
-    border-radius: var(--radius-stadium, 9999px);
 }
 
 html[data-dock-grows~="chrome-dock"]::view-transition-new(chrome-dock),
@@ -89,6 +104,14 @@ html[data-dock-shrinks~="transport-dock"]::view-transition-new(transport-dock) {
     animation-timing-function: var(--ease-out);
 }
 
+::view-transition-old(.kf-dock-trade) {
+    animation: gl-vt-route-out calc(var(--vt-duration) * 0.4) var(--ease-out) both;
+}
+
+::view-transition-new(.kf-dock-trade) {
+    animation: gl-vt-route-in calc(var(--vt-duration) * 0.75) var(--ease-out) calc(var(--vt-duration) * 0.25) both;
+}
+
 html[data-dock-live~="chrome-dock"]::view-transition-old(chrome-dock),
 html[data-dock-live~="transport-dock"]::view-transition-old(transport-dock) {
     animation: none;
@@ -101,42 +124,158 @@ html[data-dock-live~="transport-dock"]::view-transition-new(transport-dock) {
     opacity: 1;
 }
 
-/* After the live rules, which a fold turns about. */
+/* After the live rules, which a fold turns about: the old image, cut to the
+   capsule folding to glass's circle, trades with the live dock (that circle)
+   across the glide's middle, so the open dock's words go before the capsule
+   is a circle. Held to the end, the circle was its middle seat cut to
+   "@mba" for the glide's last frames, and the live circle then stood in its
+   place between two frames. */
 html[data-dock-folds~="chrome-dock"]::view-transition-old(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-old(transport-dock) {
-    opacity: 1;
+    animation: kf-dock-fold-out var(--vt-duration) linear both;
 }
 
 html[data-dock-folds~="chrome-dock"]::view-transition-new(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-new(transport-dock) {
-    opacity: 0;
+    animation: kf-dock-fold-in var(--vt-duration) linear both;
 }
 
-html:is([data-dock-opens~="chrome-dock"], [data-dock-folds~="chrome-dock"])::view-transition-group(chrome-dock),
-html:is([data-dock-opens~="transport-dock"], [data-dock-folds~="transport-dock"])::view-transition-group(transport-dock) {
-    filter: drop-shadow(var(--shadow-dock));
+@keyframes kf-dock-fold-out {
+    0%,
+    25% {
+        opacity: 1;
+        animation-timing-function: var(--ease-out);
+    }
+    65%,
+    100% {
+        opacity: 0;
+    }
 }
 
-html:is([data-dock-opens~="chrome-dock"], [data-dock-folds~="chrome-dock"])::view-transition-image-pair(chrome-dock) {
-    --kf-dock-from: var(--kf-dock-from-chrome-dock);
+@keyframes kf-dock-fold-in {
+    0%,
+    30% {
+        opacity: 0;
+        animation-timing-function: var(--ease-out);
+    }
+    70%,
+    100% {
+        opacity: 1;
+    }
 }
 
-html:is([data-dock-opens~="transport-dock"], [data-dock-folds~="transport-dock"])::view-transition-image-pair(transport-dock) {
-    --kf-dock-from: var(--kf-dock-from-transport-dock);
+/* The glide (see the header): the group's span and the plate's height, its
+   clip, the halo, and the three legs. Each dock reads its own geometry. */
+html[data-dock-glides~="chrome-dock"]::view-transition-group(chrome-dock) {
+    --kf-dock-span: var(--kf-dock-span-chrome-dock);
+    --kf-dock-plate: var(--kf-dock-plate-chrome-dock);
+    --kf-dock-g0: var(--kf-dock-g0-chrome-dock);
+    --kf-dock-g1: var(--kf-dock-g1-chrome-dock);
+    --kf-dock-p0: var(--kf-dock-p0-chrome-dock);
+    --kf-dock-p1: var(--kf-dock-p1-chrome-dock);
+    --kf-dock-i0: var(--kf-dock-i0-chrome-dock);
+    --kf-dock-i1: var(--kf-dock-i1-chrome-dock);
 }
 
-html:is([data-dock-opens~="chrome-dock"], [data-dock-folds~="chrome-dock"])::view-transition-image-pair(chrome-dock),
-html:is([data-dock-opens~="transport-dock"], [data-dock-folds~="transport-dock"])::view-transition-image-pair(transport-dock) {
-    /* A finite radius: the stadium token (`calc(infinity * 1px)`) rounds a
-       border but leaves an inset's corners square. */
-    clip-path: inset(0 round 9999px);
-    animation: kf-dock-glide var(--vt-duration) var(--vt-ease) both;
+html[data-dock-glides~="transport-dock"]::view-transition-group(transport-dock) {
+    --kf-dock-span: var(--kf-dock-span-transport-dock);
+    --kf-dock-plate: var(--kf-dock-plate-transport-dock);
+    --kf-dock-g0: var(--kf-dock-g0-transport-dock);
+    --kf-dock-g1: var(--kf-dock-g1-transport-dock);
+    --kf-dock-p0: var(--kf-dock-p0-transport-dock);
+    --kf-dock-p1: var(--kf-dock-p1-transport-dock);
+    --kf-dock-i0: var(--kf-dock-i0-transport-dock);
+    --kf-dock-i1: var(--kf-dock-i1-transport-dock);
 }
 
-/* From the painted width (a negative inset, when it was wider than the box,
-   reaches past the box) to the box. */
-@keyframes kf-dock-glide {
+/* The group: the span, laid over the dock (its plate's height: the dock's
+   group box is a little taller than its plate), its clip the capsule's left
+   end. The halo is a drop-shadow of what the clips leave: glass's dock shadow
+   (`--shadow-dock`, 0 0 20px at 14 %) as a filter, whose blur is a standard
+   deviation where a box-shadow's is twice one (measured, O60: 10px here
+   paints the 20px box-shadow's halo to the pixel). */
+html[data-dock-glides~="chrome-dock"]::view-transition-group(chrome-dock),
+html[data-dock-glides~="transport-dock"]::view-transition-group(transport-dock) {
+    inline-size: var(--kf-dock-span);
+    block-size: var(--kf-dock-plate);
+    overflow: clip;
+    border-radius: 9999px;
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--shadow-color) 14%, transparent));
+    animation: kf-dock-glide-group var(--vt-duration) var(--vt-ease) both;
+}
+
+/* The group stands where the swap laid it (@app/dock/dockSwap,
+   `pinDockGlides`): glass's fold narrows the box under a folding plate when
+   its morph ends, and where that falls inside the swap (a slow phone) the
+   platform moved the group to the narrowed box's left edge, carrying the
+   window, its legs unchanged, 163 px aside (390 at 4x, Play with the dock
+   open). Held, the window's centre is the dock's on every frame. */
+html[data-dock-pinned~="chrome-dock"]::view-transition-group(chrome-dock) {
+    transform: var(--kf-dock-at-chrome-dock);
+}
+
+html[data-dock-pinned~="transport-dock"]::view-transition-group(transport-dock) {
+    transform: var(--kf-dock-at-transport-dock);
+}
+
+/* The image-pair: the same clip, its right end the capsule's. */
+html[data-dock-glides~="chrome-dock"]::view-transition-image-pair(chrome-dock),
+html[data-dock-glides~="transport-dock"]::view-transition-image-pair(transport-dock) {
+    overflow: clip;
+    border-radius: 9999px;
+    animation: kf-dock-glide-pair var(--vt-duration) var(--vt-ease) both;
+}
+
+/* The plate's images: at their own size from the group's top (the plate's),
+   centred across, moved back by as much as the clips move, so they stand
+   still. Their strength is set above (the wider plate, the live dock) or
+   traded (a fold), never by this leg. */
+html[data-dock-glides~="chrome-dock"]::view-transition-old(chrome-dock),
+html[data-dock-glides~="chrome-dock"]::view-transition-new(chrome-dock),
+html[data-dock-glides~="transport-dock"]::view-transition-old(transport-dock),
+html[data-dock-glides~="transport-dock"]::view-transition-new(transport-dock) {
+    inset-block-start: 0;
+    transform: translateX(-50%);
+    animation: kf-dock-glide-image var(--vt-duration) var(--vt-ease) both;
+}
+
+html[data-dock-folds~="chrome-dock"]::view-transition-old(chrome-dock),
+html[data-dock-folds~="transport-dock"]::view-transition-old(transport-dock) {
+    animation:
+        kf-dock-fold-out var(--vt-duration) linear both,
+        kf-dock-glide-image var(--vt-duration) var(--vt-ease) both;
+}
+
+html[data-dock-folds~="chrome-dock"]::view-transition-new(chrome-dock),
+html[data-dock-folds~="transport-dock"]::view-transition-new(transport-dock) {
+    animation:
+        kf-dock-fold-in var(--vt-duration) linear both,
+        kf-dock-glide-image var(--vt-duration) var(--vt-ease) both;
+}
+
+@keyframes kf-dock-glide-group {
     from {
-        clip-path: inset(0 calc((100% - var(--kf-dock-from)) / 2) round 9999px);
+        translate: var(--kf-dock-g0) 0;
+    }
+    to {
+        translate: var(--kf-dock-g1) 0;
+    }
+}
+
+@keyframes kf-dock-glide-pair {
+    from {
+        translate: var(--kf-dock-p0) 0;
+    }
+    to {
+        translate: var(--kf-dock-p1) 0;
+    }
+}
+
+@keyframes kf-dock-glide-image {
+    from {
+        translate: var(--kf-dock-i0) 0;
+    }
+    to {
+        translate: var(--kf-dock-i1) 0;
     }
 }

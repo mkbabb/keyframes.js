@@ -236,10 +236,16 @@ export class RAFPlayback {
      */
     drive = (tickable: Tickable, onFrame?: () => void): void => {
         if (this._rafId !== null) return;
-        this._lastFrameT = 0;
+        let first = true;
 
+        // The first painted frame is the stepper's start (dt 0), and the clock
+        // runs from that frame's time. A nominal 16.667 ms first step moved the
+        // stepper a sixtieth of a second ahead in the frame it was asked to
+        // move (8 ms ahead at 120 Hz, with no ease-in), and a long first frame
+        // then landed its whole length in the next step.
         this._run((now) => {
-            const dt = this._lastFrameT ? now - this._lastFrameT : 16.667;
+            const dt = first ? 0 : now - this._lastFrameT;
+            first = false;
             this._lastFrameT = now;
             tickable.tickDt(dt);
             onFrame?.();

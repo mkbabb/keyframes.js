@@ -438,14 +438,20 @@ defineExpose({ resetIconSpin });
    the page changes), the row's members are not groups (glass's morph clips
    them) and the dock-swap look draws the dock live; Play, outside that clip,
    still glides from the circle's centre to the bar's head. */
-:root:active-view-transition .dock-vt-group {
+:root:active-view-transition-type(kf-page) .dock-vt-group {
     view-transition-name: transport-dock;
     view-transition-class: gl-list-item kf-dock;
 }
-:root:active-view-transition .dock-vt-group :deep(.glass-dock .dock-persistent > *),
-:root:active-view-transition .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > .transport-row > *) {
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock .dock-persistent > *),
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > .transport-row > *) {
     view-transition-name: match-element;
     view-transition-class: gl-list-item kf-dock-seat;
+}
+/* A seat whose face changes (Play to Pause; @app/dock/dockSwap marks it)
+   trades: its old face out, then its new one in (@styles/dock-swap.css). */
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock .dock-persistent > [data-dock-trade]),
+:root:active-view-transition-type(kf-page) .dock-vt-group :deep(.glass-dock:not([data-morphing]) .dock-layer.is-active > .transport-row > [data-dock-trade]) {
+    view-transition-class: gl-list-item kf-dock-seat kf-dock-trade;
 }
 
 /* TD-35 — the transport's internal rhythm rides the ONE gutter token every

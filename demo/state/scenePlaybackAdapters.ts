@@ -221,7 +221,16 @@ export function createGroupAdapter(
         easeOut(): void {
             endWalk();
             const group = getGroup();
-            if (!group.started || group.paused) return;
+            // A stop asked before the loop has drawn its first frame (the
+            // cube's entry plays, and a link's `play=0` pauses it in the same
+            // turn): nothing has moved yet, so the armed loop is withdrawn, as
+            // `suspend` does, and a later Play re-arms it. It ran on under a
+            // transport offering Play (the perf study's kf-4).
+            if (!group.started) {
+                group.playback.stop();
+                return;
+            }
+            if (group.paused) return;
             group.pause();
             walk = walkGroupClock(group, { ms: EASE_OUT_MS, shape: "fall" }, () => {
                 walk = null;
