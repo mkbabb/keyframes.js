@@ -230,6 +230,81 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
         }
     });
 
+    /** The family filter's own update, as glass's Select (the menu's filter)
+     *  emits it on a pick. */
+    const pickFamily = (app: ReturnType<typeof createApp>, family: string) => {
+        type Node = { props?: Record<string, unknown> | null; component?: { subTree: Node } | null; children?: unknown };
+        const find = (node: Node | null | undefined): ((v: string) => unknown) | null => {
+            if (!node) return null;
+            const update = node.props?.["onUpdate:modelValue"];
+            if (node.props?.["aria-label"] === "Filter curves by family" && typeof update === "function")
+                return update as (v: string) => unknown;
+            if (node.component) return find(node.component.subTree);
+            if (Array.isArray(node.children)) for (const child of node.children) {
+                const hit = find(child as Node);
+                if (hit) return hit;
+            }
+            return null;
+        };
+        const update = find((app as unknown as { _instance: { subTree: Node } })._instance.subTree);
+        expect(update, "the family filter").not.toBeNull();
+        return update!(family);
+    };
+
+    // The re-judge on 280f40bb: a family pick at the desk dropped the
+    // popover's plate up to 155 px in one frame (Sine 384 → 252, Steps 384 →
+    // 229), and the way back to All grew it 78 px in one: the swap held no
+    // height, so the plate took the new rows' height the frame they landed.
+    // The drawer now keeps its height through the swap and, once the new rows
+    // have settled, eases to theirs. Born red on 280f40bb.
+    it("a family pick holds the drawer's height through the swap, then eases it to the new rows'", async () => {
+        const { app } = await mount("menu");
+        const instant = Object.getOwnPropertyDescriptor(Element.prototype, "animate")!;
+        const setAnimate = (value: unknown) =>
+            Object.defineProperty(Element.prototype, "animate", { ...instant, value });
+        try {
+            const drawer = host.querySelector<HTMLElement>(".specimen-drawer")!;
+            // As tall as its rows: 384 px for the whole list, 252 for one family's row.
+            Object.defineProperty(drawer, "offsetHeight", {
+                configurable: true,
+                get: () => (host.querySelectorAll(".specimen-tile").length > 6 ? 384 : 252),
+            });
+            const eases: { frames: Keyframe[]; opts: KeyframeAnimationOptions }[] = [];
+            let endFade: () => void = () => {};
+            const fadedOut = new Promise<void>((r) => (endFade = r));
+            setAnimate(function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+                if (this === drawer) eases.push({ frames, opts });
+                const anim = (instant.value as (f: Keyframe[], o: unknown) => Animation).call(this, frames, opts);
+                if (frames[frames.length - 1]?.opacity !== 0) return anim;
+                return { ...anim, cancel() {}, finished: fadedOut.then(() => anim) } as unknown as Animation;
+            });
+            void pickFamily(app, "Sine");
+            for (let i = 0; i < 6; i++) await nextTick();
+            await new Promise((r) => setTimeout(r, 0));
+            // Mid fade-out: the whole list still shows, held at its height.
+            expect(shown()).toEqual(ALL_NAMES);
+            expect(drawer.style.minBlockSize, "held from below").toBe("384px");
+            expect(drawer.style.maxBlockSize, "and from above").toBe("384px");
+
+            endFade();
+            await settle();
+            const sine = GROUPS.find((g) => g.family === "Sine")!.items.map((i) => i.name);
+            expect(shown()).toEqual(sine);
+            // The hold goes once the new rows have settled, and the drawer
+            // eases from the held height to theirs, never a step.
+            await vi.waitFor(() => expect(drawer.style.minBlockSize).toBe(""), { timeout: 2000 });
+            expect(eases).toHaveLength(1);
+            const [from, to] = eases[0]!.frames;
+            expect(from).toMatchObject({ minBlockSize: "384px", maxBlockSize: "384px" });
+            expect(to).toMatchObject({ minBlockSize: "252px", maxBlockSize: "252px" });
+            expect(Number(eases[0]!.opts.duration)).toBeGreaterThanOrEqual(200);
+            expect(Number(eases[0]!.opts.duration)).toBeLessThanOrEqual(450);
+        } finally {
+            Object.defineProperty(Element.prototype, "animate", instant);
+            app.unmount();
+        }
+    });
+
     it("a query that finds nothing says so; Enter picks the first curve shown", async () => {
         const { app, picked } = await mount("menu");
         try {

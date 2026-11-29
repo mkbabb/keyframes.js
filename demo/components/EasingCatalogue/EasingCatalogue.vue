@@ -318,6 +318,11 @@ watch([filterIsStrip, familyOptions], measureStrip, { flush: "post" });
  *  popover is content-sized under its max-height, so a capped drawer shortens
  *  the menu rather than leaving a band under the fold. */
 const drawerEl = useTemplateRef<{ $el: HTMLElement }>("drawerEl");
+/** FIFTY-FIFTH — the menu's box hold through a swap (`hold`): the height it
+ *  had, and the fold and end room the last landing wrote. */
+let held: { height: number; max: string; room: string } | null = null;
+/** The ease from a held height to the landed one (`release`). */
+let sizeEase: Animation | null = null;
 /** The drawer's rows in its own CONTENT box (scroll- and transform-free): a
  *  popover measured mid-reveal is scaled, and its client rects with it
  *  (r6 pass 6, KF-C6-05: the menu's fold was landed 15 px short that way). */
@@ -363,6 +368,10 @@ const rowsOf = (drawer: HTMLElement, selector: string) => {
 const landDrawer = () => {
     const drawer = drawerEl.value?.$el;
     if (!(drawer instanceof HTMLElement)) return;
+    // FIFTY-FIFTH — a held or easing menu box is landed when its swap ends
+    // (`release`), never under the hold or mid-ease, where its height is not
+    // the rows' own.
+    if (held || sizeEase) return;
     drawer.style.maxBlockSize = "";
     const fold = drawer.clientHeight;
     if (fold === 0 || drawer.scrollHeight - fold <= 1) return;
@@ -519,16 +528,20 @@ const landTop = () => {
 // rendered): a tile a pick or a focus scroll brings on screen renders at its
 // real size a few frames later, and the rows move with it. The top lands once
 // the drawer's content height has held for two frames (at most half a second).
+// The rows' own height is read with it: a drawer held taller than its rows
+// (a short family under the menu's hold) reports the hold as its scrollHeight.
 const whenDrawerSettled = (then: (drawer: HTMLElement) => void) => {
-    let last = -1;
-    let held = 0;
+    let last = "";
+    let still = 0;
     let frames = 0;
     const tick = () => {
         const drawer = drawerEl.value?.$el;
         if (!(drawer instanceof HTMLElement)) return;
-        held = drawer.scrollHeight === last ? held + 1 : 0;
-        last = drawer.scrollHeight;
-        if (held >= 2 || ++frames > 30) then(drawer);
+        const rows = drawer.querySelector<HTMLElement>(".specimen-grid-group")?.offsetHeight ?? 0;
+        const now = `${drawer.scrollHeight} ${rows}`;
+        still = now === last ? still + 1 : 0;
+        last = now;
+        if (still >= 2 || ++frames > 30) then(drawer);
         else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -542,7 +555,9 @@ useResizeObserver(
     () => drawerEl.value?.$el as HTMLElement | undefined,
     () => {
         const drawer = drawerEl.value?.$el;
-        if (!(drawer instanceof HTMLElement)) return;
+        // A held or easing menu box is not the port the rest was measured
+        // for; its release landed the rest on the height it eases to.
+        if (!(drawer instanceof HTMLElement) || held || sizeEase) return;
         if ((Number.parseFloat(drawer.style.getPropertyValue("--drawer-end-room")) || 0) > 0) landTop();
     },
 );
@@ -608,6 +623,15 @@ onMounted(() => {
 // same fade (the motion law: a fade, never a cut); nothing moves either way.
 // FIFTY-FIFTH — a search is the same swap: each keystroke's rows land through
 // the fade, and keystrokes inside one fade coalesce into the last.
+// FIFTY-FIFTH (the re-judge on 280f40bb) — IN THE DROPDOWN THE ROWS LAND
+// BEFORE THEY SHOW. The popover is content-sized, so its rows set its height:
+// a family pick dropped the plate 132 to 155 px in one frame at the desk (Sine
+// to Steps) and the way back to All grew it 78 px in one, and the cleared
+// search's rest ran after its fade-in, throwing a hand-scrolled list to its
+// top in one frame at 64 to 96 % opacity. Now the menu's drawer holds its
+// height through a swap (`hold`), the new rows are landed on their settled
+// sizes while the grid is still clear (`swapRows`' `land`), and the drawer
+// eases to the height they want (`release`) as they fade in.
 let filterSwap = 0;
 let swapping = false;
 const tokenMs = (name: string, fallback: number): number => {
@@ -615,44 +639,129 @@ const tokenMs = (name: string, fallback: number): number => {
     const n = Number.parseFloat(raw);
     return Number.isFinite(n) ? (raw.endsWith("ms") ? n : n * 1000) : fallback;
 };
-const swapRows = async (apply: () => void) => {
-    const group = (drawerEl.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(
-        ".specimen-grid-group",
-    );
+const token = (name: string, fallback: string): string =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+/** One swap: the grid fades out, `apply` swaps its rows, `land` (the menu)
+ *  places them on their first layout and again once they have settled, and
+ *  the grid fades in. The stage's rows are landed by their watcher. */
+const swapRows = async (
+    apply: () => void,
+    land?: (drawer: HTMLElement, settled: boolean) => void,
+) => {
+    const drawer = drawerEl.value?.$el as HTMLElement | undefined;
+    const group = drawer?.querySelector<HTMLElement>(".specimen-grid-group");
     const swap = ++filterSwap;
-    if (!group?.animate) {
-        apply();
-        return;
-    }
+    const live = () => swap === filterSwap;
+    const fades = !!group?.animate;
+    const easing = token("--ease-out", "ease-out");
     swapping = true;
-    const easing =
-        getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim() || "ease-out";
-    const from = Number.parseFloat(getComputedStyle(group).opacity) || 0;
-    for (const a of group.getAnimations()) a.cancel();
-    await group
-        .animate([{ opacity: from }, { opacity: 0 }], {
-            duration: tokenMs("--duration-control", 120) * from,
-            easing,
-            fill: "forwards",
-        })
-        .finished.catch(() => undefined);
-    if (swap !== filterSwap) return;
+    if (group && fades) {
+        const from = Number.parseFloat(getComputedStyle(group).opacity) || 0;
+        for (const a of group.getAnimations()) a.cancel();
+        await group
+            .animate([{ opacity: from }, { opacity: 0 }], {
+                duration: tokenMs("--duration-control", 120) * from,
+                easing,
+                fill: "forwards",
+            })
+            .finished.catch(() => undefined);
+        if (!live()) return;
+    }
     apply();
     await nextTick();
-    if (swap !== filterSwap) return;
+    if (!live()) return;
+    if (land && drawer) {
+        // On the first layout, so the rows the settle renders are the ones
+        // that will show; then on their settled sizes, still unseen.
+        land(drawer, false);
+        await new Promise<void>((settled) => whenDrawerSettled(() => settled()));
+        if (!live()) return;
+        land(drawer, true);
+    }
     swapping = false;
+    if (!group || !fades) return;
     for (const a of group.getAnimations()) a.cancel();
     group.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: tokenMs("--duration-fast", 200),
         easing,
     });
 };
+
+/** The menu's drawer keeps the height it has now (a running ease's
+ *  included), through the swaps until `release`. */
+const hold = (drawer: HTMLElement) => {
+    if (props.density !== "menu" || held) return;
+    const height = drawer.offsetHeight;
+    if (!height) return;
+    sizeEase?.cancel();
+    sizeEase = null;
+    held = {
+        height,
+        max: drawer.style.maxBlockSize,
+        room: drawer.style.getPropertyValue("--drawer-end-room"),
+    };
+    drawer.style.minBlockSize = drawer.style.maxBlockSize = `${height}px`;
+};
+/** The hold goes. `land` lands the rows' top and fold on the drawer's own
+ *  height; without it the fold the hold kept stands. Where the landed height
+ *  differs from the held one the drawer eases between them, never a step: a
+ *  box that resizes takes 0.2 s for 40 px and up to 0.45 s for 320 px,
+ *  longer as the root of the distance (a larger thing moves later and
+ *  longer), leaving its rest at no speed and reaching its end exactly (motion
+ *  canon, P0a; glass's standard curve, no overshoot on a control). */
+const release = (drawer: HTMLElement, land?: () => void) => {
+    const was = held;
+    if (!was) {
+        land?.();
+        return;
+    }
+    held = null;
+    drawer.style.minBlockSize = "";
+    drawer.style.maxBlockSize = was.max;
+    land?.();
+    const to = drawer.offsetHeight;
+    const travel = Math.abs(to - was.height);
+    if (travel <= 1 || !drawer.animate) return;
+    const ease = drawer.animate(
+        [
+            { minBlockSize: `${was.height}px`, maxBlockSize: `${was.height}px` },
+            { minBlockSize: `${to}px`, maxBlockSize: `${to}px` },
+        ],
+        {
+            duration: 200 + 250 * Math.sqrt(Math.min(1, Math.max(0, (travel - 40) / 280))),
+            easing: token("--ease-standard", "ease-in-out"),
+        },
+    );
+    sizeEase = ease;
+    void ease.finished.then(
+        () => {
+            if (sizeEase === ease) sizeEase = null;
+        },
+        () => undefined,
+    );
+};
+const landEdges = () => {
+    landDrawer();
+    landTop();
+};
+
 const onFamilyChange = async (v: string) => {
     familyPick.value = v;
     if (v === family.value && !swapping) return;
-    await swapRows(() => {
-        family.value = v;
-    });
+    const drawer = drawerEl.value?.$el;
+    const menu = props.density === "menu" && drawer instanceof HTMLElement;
+    if (menu) hold(drawer);
+    await swapRows(
+        applyPicks,
+        menu
+            ? (d, settled) => {
+                  if (!settled) return;
+                  // Under a search the hold stays until the field is emptied.
+                  if (search) landTop();
+                  else release(d, landEdges);
+              }
+            : undefined,
+    );
 };
 
 // ── FIFTY-FIFTH — the search (the dropdown picker) ──────────────────────
@@ -662,6 +771,12 @@ const searchable = computed(() => props.density === "menu");
  *  (follows it through the fade). */
 const queryPick = ref("");
 const query = ref("");
+/** A swap shows the latest of both picks: a key typed while a family pick
+ *  fades out does not drop the pick. */
+function applyPicks() {
+    family.value = familyPick.value;
+    query.value = queryPick.value;
+}
 const normal = (v: string) => v.trim().toLowerCase();
 /** A curve matches when every word of the query is a part of its name or of
  *  its family's ("in out" finds ease-in-out; "back" finds the Back family). */
@@ -670,60 +785,68 @@ const matches = (q: string, familyName: string, name: string): boolean => {
     const hay = `${name} ${familyName}`.toLowerCase();
     return words.every((w) => hay.includes(w));
 };
-/** Where the drawer stood when the search began: clearing the field brings
- *  the whole list back there. */
-let searchFrom = 0;
-/** The search's height hold goes: the cleared list's top and fold land on
- *  its settled rows under the hold, then the hold is released. Where the
- *  landed height differs from the held one, the drawer eases between them
- *  rather than stepping. */
-const releaseHold = (drawer: HTMLElement) => {
-    const held = Number.parseFloat(drawer.style.minBlockSize) || 0;
-    landTop();
-    drawer.style.minBlockSize = "";
-    landDrawer();
-    const to = drawer.offsetHeight;
-    if (!held || Math.abs(to - held) <= 1 || !drawer.animate) return;
-    drawer.animate(
-        [
-            { minBlockSize: `${held}px`, maxBlockSize: `${held}px` },
-            { minBlockSize: `${to}px`, maxBlockSize: `${to}px` },
-        ],
-        {
-            duration: tokenMs("--duration-fast", 200),
-            easing:
-                getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim() ||
-                "ease-out",
-        },
-    );
+
+/** Where the reader is in the list: the first row in view (a family heading
+ *  or a curve), how far below the drawer's top it stands, and the family
+ *  shown. */
+type Place = { key: string; offset: number; family: string };
+const ROWS = ".catalogue-family, .specimen-tile";
+const rowKey = (el: HTMLElement): string =>
+    el.classList.contains("catalogue-family")
+        ? `family ${el.textContent?.trim()}`
+        : `curve ${el.querySelector(".tile-name")?.textContent?.trim()}`;
+const placeOf = (drawer: HTMLElement): Place | null => {
+    const at = drawer.scrollTop;
+    const first = rowsOf(drawer, ROWS)
+        .filter((row) => row.bottom - at > 0.5)
+        .reduce<ReturnType<typeof rowsOf>[number] | null>(
+            (a, row) => (a && a.top <= row.top ? a : row),
+            null,
+        );
+    return first ? { key: rowKey(first.el), offset: first.top - at, family: family.value } : null;
 };
+/** The list scrolls so that row stands where it stood; false where the rows
+ *  shown no longer hold it. Rows are found by name, not by scroll offset: the
+ *  tiles a search took away come back at their placeholder size. */
+const returnTo = (drawer: HTMLElement, place: Place): boolean => {
+    if (place.family !== family.value) return false;
+    const row = rowsOf(drawer, ROWS).find((r) => rowKey(r.el) === place.key);
+    if (!row) return false;
+    const top = row.top - place.offset;
+    if (Math.abs(drawer.scrollTop - top) > 0.5) drawer.scrollTop = top;
+    return true;
+};
+/** The search under way: where the reader was when it began. */
+let search: { place: Place | null } | null = null;
+// The drawer keeps the height it had when the search began, from its first
+// key until the field is emptied, so the popover neither shrinks nor grows
+// under the reader's typing; released on the keystroke that emptied the
+// field, the popover fell to the old rows' height for the fade-out's length
+// (384 → 156 → 384 px at the desk; on a landscape phone it dropped 119 px).
+// The emptied field brings the list back as it stood: the row the reader was
+// at, where it stood, under the fold the hold kept, so the box keeps its
+// height on every frame and nothing moves once the rows show. Where that row
+// is not in the list (a family was picked during the search) the list lands
+// as a family pick does.
 watch(queryPick, (v) => {
     if (normal(v) === normal(query.value) && !swapping) return;
-    // The drawer keeps the height it had when the search began, so the
-    // popover does not shrink and grow under the reader's typing. The hold
-    // goes once the whole list is back where the reader left it and its rows
-    // have settled, never on the keystroke: released at once, the popover
-    // fell to the old rows' height for the fade-out's length and jumped back
-    // when the list landed (384 → 156 → 384 px at the desk; on a landscape
-    // phone it dropped 119 px). Released with the list, it still lost 78 px
-    // for a frame (the fold is first landed on the tiles' placeholder sizes,
-    // `landDrawer`), and on a phone the list came back scrolled to the rows
-    // the search had found (the browser's scroll anchoring), so its fold
-    // landed 63 px shorter.
     const drawer = drawerEl.value?.$el;
-    if (drawer instanceof HTMLElement && normal(v) && !drawer.style.minBlockSize) {
-        drawer.style.minBlockSize = `${drawer.offsetHeight}px`;
-        searchFrom = drawer.scrollTop;
+    if (drawer instanceof HTMLElement && normal(v) && !search) {
+        search = { place: placeOf(drawer) };
+        hold(drawer);
     }
-    void swapRows(() => {
-        query.value = v;
-        if (normal(v) || !(drawer instanceof HTMLElement)) return;
-        void nextTick(() => {
-            drawer.scrollTop = searchFrom;
-        });
-        whenDrawerSettled(() => {
-            if (!normal(queryPick.value) && !normal(query.value)) releaseHold(drawer);
-        });
+    void swapRows(applyPicks, (d, settled) => {
+        if (normal(query.value)) {
+            // A search's rows rest as a filter's do, under the hold.
+            if (settled) landTop();
+            return;
+        }
+        const place = search?.place ?? null;
+        if (held) d.style.setProperty("--drawer-end-room", held.room);
+        const back = place !== null && returnTo(d, place);
+        if (!settled) return;
+        search = null;
+        release(d, back ? undefined : landEdges);
     });
 });
 /** Enter in the field picks the first curve shown. */
@@ -749,6 +872,8 @@ const visibleGroups = computed(() => {
 watch(
     [visibleGroups, filterIsStrip],
     ([groups], [prevGroups]) => {
+        // The menu's rows change only by a swap, which lands them itself.
+        if (props.density === "menu") return;
         if (restore !== undefined && groups === prevGroups && !visitorMoved) {
             if (!restoring) landDrawer();
             return;
