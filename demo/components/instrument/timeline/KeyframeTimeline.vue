@@ -193,7 +193,10 @@ const timeline = useChannelTimeline(animation, {
         repaint();
         refreshReserveSoon();
     },
-    onBlendFrame: () => repaint(),
+    // each blend frame re-poses the element at the playhead the blend holds
+    onBlendFrame: (at) => {
+        if (!props.playing) seekTo(at);
+    },
     swapUnseen: (swap) => prefersReducedMotion() && fade.fadeThrough(swap),
 });
 const { stops } = timeline;
@@ -444,7 +447,7 @@ const onStopKeydown = (event: KeyboardEvent, stop: ChannelStop) => {
     if (by !== undefined) {
         event.preventDefault();
         event.stopPropagation();
-        timeline.move(stop.id, stop.percent + by);
+        timeline.move(stop.id, stop.percent + by, heldAt());
     } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         event.stopPropagation();

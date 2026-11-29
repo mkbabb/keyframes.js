@@ -613,6 +613,175 @@ describe("nothing teleports: a press on a keyframe walks, an edit blends (review
     });
 });
 
+describe("an edit inside a blend leaves from the pose on screen (re-judge, blocker)", () => {
+    // Born red on a3b1c3cc: an edit pressed while a blend ran first ended that
+    // blend on its last frame, so the element leapt to the old blend's end
+    // before the new blend began (Remove, then Mod+Z 90 ms later: 88° in one
+    // frame; Mod+Z twice: 93°).
+    type Exposed = { undo: () => void; redo: () => void };
+    const exposed = (m: Mounted) => m.w.findComponent(KeyframeTimeline).vm as unknown as Exposed;
+    /** The pose at the held playhead on each of `n` frames, after `start`. */
+    const trail = async (m: Mounted, p: number, start: number, n: number) => {
+        const path = [start];
+        for (let i = 0; i < n; i++) {
+            await frames(1);
+            path.push(angleAt(m.ch, p));
+        }
+        return path;
+    };
+    /** The stops drawn on the track (a blend's own stop is never drawn). */
+    const drawn = (m: Mounted) => stopEls(m).map((s) => s.attributes("aria-valuetext"));
+    const largestStep = (path: number[]) => Math.max(...path.slice(1).map((v, i) => Math.abs(v - path[i]!)));
+    /** A lone blend's largest step over `travel` (degrees): smoothstep's
+     *  steepest slope, 1.5, times one frame's share of the 240 ms. */
+    const loneStep = (travel: number) => 1.5 * ((1000 / 60) / 240) * travel;
+
+    for (const k of [1, 5, 9]) {
+        it(`(28) Remove, then Undo ${k} frame(s) into its blend: the pose holds through the press, then blends back`, async () => {
+            const m = mountTimeline({ ch: linear(BENT) });
+            await nextTick();
+            await restAt(m, 50);
+            const updates = m.updates;
+            await verb(m, "remove").trigger("click");
+            await nextTick();
+            const out = await trail(m, 0.5, 90, k);
+            const shown = out.at(-1)!;
+            expect(shown, "the blend is under way").toBeGreaterThan(90);
+            expect(shown).toBeLessThan(180);
+            exposed(m).undo();
+            await nextTick();
+            expect(starts(m.ch), "the stop is back at once").toEqual([0, 50, 100]);
+            expect(angleAt(m.ch, 0.5), "the press moves nothing: the pose on screen holds").toBe(shown);
+            const back = await trail(m, 0.5, shown, 30);
+            expect(back.at(-1)).toBe(90);
+            const path = [...out, ...back.slice(1)];
+            expect(
+                largestStep(path),
+                `no frame turns further than a lone blend's steepest frame: ${path.map((v) => v.toFixed(1)).join(" ")}`,
+            ).toBeLessThanOrEqual(loneStep(90) + 1e-9);
+            expect(back.filter((v, i) => i > 0 && v !== back[i - 1]).length, "back over five frames or more").toBeGreaterThanOrEqual(5);
+            expect(frameText(m)).toContain("transform: rotateX(90deg);");
+            expect(m.updates - updates, "the blend let go is never committed: one commit, at the end").toBe(1);
+            expect(m.seeks.at(-1), "the held playhead was re-posed in place").toBe(500);
+        });
+    }
+
+    it("(29) Undo, then Redo inside its blend: the pose turns back mid-way, from where it stands", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await frames(30);
+        expect(angleAt(m.ch, 0.5)).toBe(180);
+        exposed(m).undo();
+        await nextTick();
+        const out = await trail(m, 0.5, 180, 5);
+        const shown = out.at(-1)!;
+        expect(shown).toBeLessThan(180);
+        expect(shown).toBeGreaterThan(90);
+        exposed(m).redo();
+        await nextTick();
+        expect(drawn(m), "the stop leaves the track at once").toEqual(["0%", "100%"]);
+        expect(angleAt(m.ch, 0.5), "the press moves nothing").toBe(shown);
+        const back = await trail(m, 0.5, shown, 30);
+        expect(back.at(-1)).toBe(180);
+        expect(starts(m.ch)).toEqual([0, 100]);
+        const path = [...out, ...back.slice(1)];
+        expect(largestStep(path), path.map((v) => v.toFixed(1)).join(" ")).toBeLessThanOrEqual(loneStep(90) + 1e-9);
+    });
+
+    it("(30) Undo twice inside a blend (glass runs Mod+Shift+Z as Mod+Z): each leaves from the pose on screen", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 40);
+        // linear 0 → 90 over 0–50 %: 72° at 40 %
+        expect(angleAt(m.ch, 0.4)).toBeCloseTo(72, 9);
+        // the 50 % stop to 60 % (a key's move at rest re-poses in place: 60°)
+        await stopEls(m)[1]!.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+        expect(starts(m.ch)).toEqual([0, 60, 100]);
+        expect(angleAt(m.ch, 0.4)).toBeCloseTo(60, 9);
+        // Delete it: 0 → 360 over the loop, 144° at 40 %, blended
+        await stopEls(m)[1]!.trigger("keydown", { key: "Delete" });
+        await frames(30);
+        expect(angleAt(m.ch, 0.4)).toBeCloseTo(144, 9);
+        const tl = exposed(m);
+        tl.undo();
+        await nextTick();
+        const out = await trail(m, 0.4, angleAt(m.ch, 0.4), 5);
+        const shown = out.at(-1)!;
+        expect(shown).toBeLessThan(144);
+        expect(shown).toBeGreaterThan(60);
+        tl.undo();
+        await nextTick();
+        expect(drawn(m), "the move is undone too").toEqual(["0%", "50%", "100%"]);
+        expect(angleAt(m.ch, 0.4), "the second press moves nothing").toBe(shown);
+        const back = await trail(m, 0.4, shown, 30);
+        expect(back.at(-1)).toBeCloseTo(72, 9);
+        expect(starts(m.ch)).toEqual([0, 50, 100]);
+        const path = [...out, ...back.slice(1)];
+        expect(largestStep(path), path.map((v) => v.toFixed(1)).join(" ")).toBeLessThanOrEqual(loneStep(84) + 1e-9);
+    });
+
+    it("(31) Add inside a blend: the new stop holds the pose the blend was going to, and the pose blends on there", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        const out = await trail(m, 0.5, 90, 5);
+        const shown = out.at(-1)!;
+        expect(verb(m, "add").attributes("aria-disabled"), "the removed stop's place is free").toBeUndefined();
+        await verb(m, "add").trigger("click");
+        await nextTick();
+        expect(drawn(m)).toEqual(["0%", "50%", "100%"]);
+        expect(angleAt(m.ch, 0.5), "the press moves nothing").toBe(shown);
+        const back = await trail(m, 0.5, shown, 30);
+        expect(back.at(-1)).toBe(180);
+        expect(starts(m.ch)).toEqual([0, 50, 100]);
+        expect(m.ch.animation.templateFrames[1]!.vars.transform, "the stop holds its own value").toBe("rotateX(180deg)");
+        const path = [...out, ...back.slice(1)];
+        expect(largestStep(path), path.map((v) => v.toFixed(1)).join(" ")).toBeLessThanOrEqual(loneStep(90) + 1e-9);
+    });
+
+    it("(32) a key's move inside a blend leaves from the pose on screen", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        const out = await trail(m, 0.5, 90, 5);
+        const shown = out.at(-1)!;
+        await stopEls(m)[1]!.trigger("keydown", { key: "ArrowLeft", shiftKey: true });
+        expect(drawn(m)).toEqual(["0%", "90%"]);
+        expect(angleAt(m.ch, 0.5), "the press moves nothing").toBe(shown);
+        const back = await trail(m, 0.5, shown, 30);
+        // 0 → 360 over 0–90 %: 200° at 50 %
+        expect(back.at(-1)).toBeCloseTo(200, 9);
+        expect(starts(m.ch)).toEqual([0, 90]);
+        const path = [...out, ...back.slice(1)];
+        expect(largestStep(path), path.map((v) => v.toFixed(1)).join(" ")).toBeLessThanOrEqual(loneStep(110) + 1e-9);
+    });
+
+    it("(33) a press that changes nothing leaves the blend running", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        const out = await trail(m, 0.5, 90, 5);
+        // redo has nothing to bring back; the end stop cannot pass 100 %
+        exposed(m).redo();
+        await stopEls(m)[1]!.trigger("keydown", { key: "ArrowRight" });
+        await nextTick();
+        expect(angleAt(m.ch, 0.5)).toBe(out.at(-1));
+        const on = await trail(m, 0.5, out.at(-1)!, 30);
+        expect(on.at(-1)).toBe(180);
+        const path = [...out, ...on.slice(1)];
+        expect(largestStep(path)).toBeLessThanOrEqual(loneStep(90) + 1e-9);
+        expect(on.filter((v, i) => i > 0 && v !== on[i - 1]).length, "the blend ran on").toBeGreaterThanOrEqual(5);
+    });
+});
+
 describe("reduced motion: the element fades, it never travels and never cuts (owner's motion law)", () => {
     /** The fades asked of the channel's element, each finished by hand. */
     let fades: Array<{ el: Element; keyframes: Keyframe[]; finish: () => void }> = [];
@@ -689,6 +858,32 @@ describe("reduced motion: the element fades, it never travels and never cuts (ow
         await nextTick();
         expect(angleAt(m.ch, 0.5), "the new pose, unseen").toBe(180);
         expect(starts(m.ch)).toEqual([0, 100]);
+        expect(opacities(fades.at(-1)!.keyframes), "and back in").toEqual([0, 1]);
+    });
+
+    it("(34) Remove, then Undo while the element still shows: the pose it shows never changes", async () => {
+        const m = mountTimeline({ ch: linear(BENT) });
+        await nextTick();
+        await restAt(m, 50);
+        await verb(m, "remove").trigger("click");
+        await nextTick();
+        await frames(2);
+        const fade = fades.find((f) => f.el === m.ch.target)!;
+        expect(opacities(fade.keyframes), "the element is fading out").toEqual([1, 0]);
+        const tl = m.w.findComponent(KeyframeTimeline).vm as unknown as { undo: () => void };
+        tl.undo();
+        await nextTick();
+        expect(starts(m.ch)).toEqual([0, 50, 100]);
+        const path = [angleAt(m.ch, 0.5)];
+        for (let i = 0; i < 10; i++) {
+            await frames(1);
+            path.push(angleAt(m.ch, 0.5));
+        }
+        expect(new Set(path), "the pose holds while the element is seen").toEqual(new Set([90]));
+        fade.finish();
+        await nextTick();
+        await nextTick();
+        expect(angleAt(m.ch, 0.5)).toBe(90);
         expect(opacities(fades.at(-1)!.keyframes), "and back in").toEqual([0, 1]);
     });
 });

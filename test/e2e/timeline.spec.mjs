@@ -14,7 +14,8 @@
  * - The frame under the track holds one height on every stop and between them
  *   (its card and the dock under it never jump).
  * - Nothing teleports: a tap on a stop walks the die there, and Remove blends
- *   its pose, over frames, never in one.
+ *   its pose, over frames, never in one. An edit pressed inside a blend
+ *   (Mod+Z on Remove's heels) leaves from the pose on screen.
  * - On an upright phone the dock's Time and the Timeline are one clock: a
  *   Timeline seek while paused moves both.
  * - Under reduced motion the die travels nowhere and never cuts: a tap on a
@@ -103,6 +104,12 @@ async function dieSteps(page, act, settleMs = 900) {
         window.__dieOn = false;
         return window.__die;
     });
+    return stepsOf(rows);
+}
+
+/** The angle (degrees) the die turned between each pair of recorded
+ *  transforms. */
+function stepsOf(rows) {
     const R = (s) => {
         if (!s || s === "none") return null;
         const v = s.slice(s.indexOf("(")).match(/-?[\d.e-]+/g).map(Number);
@@ -119,6 +126,52 @@ async function dieSteps(page, act, settleMs = 900) {
     const steps = [];
     for (let i = 1; i < rows.length; i++) steps.push(angle(R(rows[i - 1]), R(rows[i])));
     return steps;
+}
+
+/** In the page, on frame-exact beats: run `beats[i].act` on the frame
+ *  `beats[i].frame` after the recording starts, and record the die's
+ *  transform on every frame until `frames`. Pressing inside a blend this way
+ *  does not hang on the harness's timing (a late press would find the blend
+ *  nearly done, and a cut too short to see). */
+async function dieOnBeats(page, beats, frames = 60) {
+    const rows = await page.evaluate(
+        ({ beats, frames }) =>
+            new Promise((resolve) => {
+                const die = document.querySelector(".cube-stage .cube");
+                const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+                const acts = {
+                    remove: () => document.querySelector('[data-timeline-verb="remove"]').click(),
+                    add: () => document.querySelector('[data-timeline-verb="add"]').click(),
+                    undo: () =>
+                        document.body.dispatchEvent(
+                            new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: mac, ctrlKey: !mac, bubbles: true }),
+                        ),
+                    redo: () =>
+                        document.body.dispatchEvent(
+                            new KeyboardEvent("keydown", {
+                                key: "Z",
+                                code: "KeyZ",
+                                shiftKey: true,
+                                metaKey: mac,
+                                ctrlKey: !mac,
+                                bubbles: true,
+                            }),
+                        ),
+                };
+                const out = [];
+                let n = 0;
+                const tick = () => {
+                    out.push(getComputedStyle(die).transform);
+                    for (const beat of beats) if (beat.frame === n) acts[beat.act]();
+                    n += 1;
+                    if (n <= frames) requestAnimationFrame(tick);
+                    else resolve(out);
+                };
+                requestAnimationFrame(tick);
+            }),
+        { beats, frames },
+    );
+    return stepsOf(rows);
 }
 
 /** Record the die's transform and how much of it shows (its opacity times
@@ -264,6 +317,59 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
         const turned = removal.filter((d) => d > 0.05);
         expect(turned.length, `a blend of frames: ${removal.map((d) => d.toFixed(1)).join(" ")}`).toBeGreaterThanOrEqual(5);
         expect(Math.max(...removal), "never the one-frame 135° of a cut").toBeLessThan(45);
+    });
+
+    test("an edit pressed inside a blend leaves from the pose on screen", async ({ page }) => {
+        await page.goto(at("/cube?pane=timeline"));
+        await trackBox(page);
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.click();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
+        // a bent channel: a stop added at 40 % and moved to 70 %, the playhead on it
+        const p40 = await pointAt(page, 40);
+        await page.mouse.click(p40.x, p40.y);
+        await page.waitForTimeout(500);
+        await page.locator('[data-timeline-verb="add"]').first().click();
+        await page.waitForTimeout(400);
+        const added = page.locator(".timeline-stop").nth(1);
+        await added.focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+        await page.waitForTimeout(300);
+        const ab = await added.boundingBox();
+        await page.mouse.click(ab.x + ab.width / 2, ab.y + ab.height / 2);
+        await expect(added).toHaveAttribute("aria-current", "true");
+        await page.waitForTimeout(600);
+        const show = (steps) => steps.map((d) => d.toFixed(1)).join(" ");
+
+        // Remove, then Mod+Z three frames into its blend (about 50 ms)
+        const undo = await dieOnBeats(page, [
+            { frame: 1, act: "remove" },
+            { frame: 4, act: "undo" },
+        ]);
+        expect(undo.filter((d) => d > 0.05).length, `it moved: ${show(undo)}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...undo), `no frame leaps to the first blend's end: ${show(undo)}`).toBeLessThan(45);
+        await expect(page.locator(".timeline-stop")).toHaveCount(3);
+
+        // Mod+Z, then Mod+Shift+Z three frames into its blend
+        const twice = await dieOnBeats(page, [
+            { frame: 1, act: "undo" },
+            { frame: 4, act: "redo" },
+        ]);
+        expect(Math.max(...twice), `no frame leaps: ${show(twice)}`).toBeLessThan(45);
+
+        // back on the stop: Remove, then Add three frames into its blend
+        await page.waitForTimeout(300);
+        const stop = page.locator(".timeline-stop").nth(1);
+        const sb = await stop.boundingBox();
+        await page.mouse.click(sb.x + sb.width / 2, sb.y + sb.height / 2);
+        await expect(stop).toHaveAttribute("aria-current", "true");
+        await page.waitForTimeout(600);
+        const readd = await dieOnBeats(page, [
+            { frame: 1, act: "remove" },
+            { frame: 4, act: "add" },
+        ]);
+        expect(readd.filter((d) => d > 0.05).length, `it moved: ${show(readd)}`).toBeGreaterThanOrEqual(5);
+        expect(Math.max(...readd), `no frame leaps: ${show(readd)}`).toBeLessThan(45);
     });
 });
 
