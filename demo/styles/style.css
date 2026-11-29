@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Tailwind writes a utility for each class name it finds in its sources. Its
+   default source is the whole repository, so the notes, tests and scripts beside
+   the site added about 22 KB of utilities that no page draws, to the site's
+   stylesheet and to the embedded die's. The site's sources are demo/ (glass's
+   own classes come from its `@source`). */
+@import "tailwindcss" source("..");
 @import "tw-animate-css";
 @import "@mkbabb/glass-ui/styles";
 /* The demo's OWNED design idioms + layout geometry — imported IMMEDIATELY AFTER the
