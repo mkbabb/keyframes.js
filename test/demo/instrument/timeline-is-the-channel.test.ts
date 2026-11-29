@@ -905,15 +905,23 @@ describe("a hand on the clock inside a blend never ends it in one frame (third r
     it("(38) a drag inside a blend: its undo brings back the frames before it, never the blend's own stop", async () => {
         const m = mountTimeline({ ch: linear(BENT) });
         await nextTick();
+        const updates = m.updates;
         const out = await removeInto(m, 3);
         const { host } = layOut(m.w.element);
         press(stopEls(m).at(-1)!.element, "pointerdown", 100);
+        const during: number[] = [];
         for (const p of [98, 95, 92, 90]) {
             press(host, "pointermove", p);
             await frames(1);
+            during.push(poseNow(m));
         }
         press(host, "pointerup", 90);
-        await frames(30);
+        const after = await film(m, 40);
+        const path = [...out, ...during, ...after];
+        // the drag moves a stop away from the held playhead: what shows there
+        // is the blend's, then a blend on to the dragged channel's pose
+        expect(largestStep(path), `no frame leaps: ${show(path)}`).toBeLessThanOrEqual(loneStep(90) + 1e-9);
+        expect(m.updates - updates, "one commit").toBe(1);
         expect(drawn(m)).toEqual(["0%", "90%"]);
         expect(starts(m.ch), "the blend's own stop is gone").toEqual([0, 90]);
         // 0 → 360 over 0–90 %: 200° at 50 %
