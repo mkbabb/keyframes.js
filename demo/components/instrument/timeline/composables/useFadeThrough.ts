@@ -22,8 +22,6 @@ import { onScopeDispose } from "vue";
 export const FADE_OUT_MS = 120;
 export const FADE_IN_MS = 160;
 
-const noop = () => {};
-
 const in3d = (el: Element | null): boolean => !!el && getComputedStyle(el).transformStyle === "preserve-3d";
 /** Where a fade may sit for `el` without flattening a 3D space. */
 export const fadeHost = (el: HTMLElement): HTMLElement => {
@@ -33,26 +31,35 @@ export const fadeHost = (el: HTMLElement): HTMLElement => {
 };
 
 export function useFadeThrough(getTargets: () => readonly HTMLElement[]) {
-    /** The swap the fade-out owes, landed when the element is unseen. */
-    let owed: (() => void) | null = null;
+    /** The swaps the fade-out owes, landed together when the element is
+     *  unseen. A clock's swap (a seat on a stop) is the hand's; an edit's (a
+     *  new pose) is the channel's. */
+    let owed: Array<{ swap: () => void; clock: boolean }> = [];
     let running: Animation[] = [];
+    /** An out fade is under way. */
+    let out = false;
 
     const land = () => {
-        const swap = owed;
-        owed = null;
-        swap?.();
+        const due = owed;
+        owed = [];
+        for (const { swap } of due) swap();
     };
 
-    /** Fade the elements out, `swap` while unseen, then in. False when there
-     *  is nothing to fade (no element, no Web Animations). */
-    const fadeThrough = (swap: () => void): boolean => {
+    /** Fade the elements out, `swap` while unseen, then in. A fade asked for
+     *  while one goes out joins it: its swap lands with the one owed, unseen.
+     *  `clock` marks a seat on a stop, which another hand on the clock drops.
+     *  False when there is nothing to fade (no element, no Web Animations). */
+    const fadeThrough = (swap: () => void, clock = false): boolean => {
         const els = [...new Set(getTargets().map(fadeHost))].filter((el) => typeof el.animate === "function");
         if (els.length === 0) return false;
-        // a swap still owed lands first, under the fade that is already out
-        land();
+        owed.push({ swap, clock });
+        // landing it here, under a fade still going out, showed the new pose
+        // at half the element's opacity (a second tap 94 ms into the first's
+        // fade turned the die 89° while 54 % of it showed)
+        if (out) return true;
         const from = els.map((el) => getComputedStyle(el).opacity || "1");
         running.forEach((a) => a.cancel());
-        owed = swap;
+        out = true;
         const outs = els.map((el, i) =>
             el.animate([{ opacity: from[i] }, { opacity: 0 }], {
                 duration: FADE_OUT_MS,
@@ -61,32 +68,41 @@ export function useFadeThrough(getTargets: () => readonly HTMLElement[]) {
             }),
         );
         running = outs;
+        const unseen = (fadeIn: boolean) => {
+            if (running !== outs) return;
+            out = false;
+            land();
+            if (!fadeIn) {
+                running = [];
+                return;
+            }
+            // the out fade lets go and the in fade takes over in one task:
+            // no frame shows the element whole between them
+            running = els.map((el, i) => {
+                outs[i]!.cancel();
+                const to = getComputedStyle(el).opacity || "1";
+                return el.animate([{ opacity: 0 }, { opacity: to }], { duration: FADE_IN_MS, easing: "ease-out" });
+            });
+        };
+        // a fade cancelled from outside still lands what it owes
         void outs[0]!.finished.then(
-            () => {
-                if (running !== outs) return;
-                land();
-                // the out fade lets go and the in fade takes over in one task:
-                // no frame shows the element whole between them
-                running = els.map((el, i) => {
-                    outs[i]!.cancel();
-                    const to = getComputedStyle(el).opacity || "1";
-                    return el.animate([{ opacity: 0 }, { opacity: to }], { duration: FADE_IN_MS, easing: "ease-out" });
-                });
-            },
-            () => {},
+            () => unseen(true),
+            () => unseen(false),
         );
         return true;
     };
 
     /** Another hand took the clock: the fade comes back in wherever that hand
-     *  put the element; the swap it owed is dropped. */
+     *  put the element. The seat it owed is dropped; an edit's pose still
+     *  lands unseen. */
     const drop = () => {
-        if (owed) owed = noop;
+        owed = owed.filter((o) => !o.clock);
     };
 
     onScopeDispose(() => {
         running.forEach((a) => a.cancel());
         running = [];
+        out = false;
         land();
     });
 

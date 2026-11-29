@@ -193,10 +193,13 @@ const timeline = useChannelTimeline(animation, {
         repaint();
         refreshReserveSoon();
     },
-    // each blend frame re-poses the element at the playhead the blend holds
+    // each blend frame re-poses the element at the playhead the blend holds,
+    // or, once a hand has the clock, wherever the clock stands
     onBlendFrame: (at) => {
-        if (!props.playing) seekTo(at);
+        if (!props.playing) seekTo(at ?? clockNow());
     },
+    clock: () => clockNow(),
+    clockRests: () => !props.playing && glide.target.value === null && !scrubbing && dragAt.value === null,
     swapUnseen: (swap) => prefersReducedMotion() && fade.fadeThrough(swap),
 });
 const { stops } = timeline;
@@ -225,12 +228,14 @@ const seekTo = (p: number) => {
     wake();
     emit("seek", Math.min(END, Math.max(0, p)) * duration());
 };
-/** A recompile changes the pose at a held playhead: seek it in place. */
+/** A recompile changes the pose at a held playhead: seek it in place. The
+ *  clock is read exactly: its frame-late mirror would pull a walk back a
+ *  frame, and the walk would take that for another hand. */
 const repaint = () => {
-    if (!props.playing) seekTo(progress.value);
+    if (!props.playing) seekTo(clockNow());
 };
 /** The held playhead an edit blends its pose at; none while playing. */
-const heldAt = (): number | null => (props.playing ? null : Math.min(END, progress.value));
+const heldAt = (): number | null => (props.playing ? null : Math.min(END, clockNow()));
 
 // ── The walk to a stop ──────────────────────────────────────────────────────
 // The clock exactly as it stands (the walk reads it each frame), and how fast
@@ -249,14 +254,15 @@ const loopSpeed = () => {
     const d = duration();
     return d > 0 ? (props.animation.reversed ? -1 : 1) / d : 0;
 };
-// Play takes the clock back: a walk or a blend in flight ends where it stands.
+// Play takes the clock back: a walk ends where it stands; a blend in flight
+// runs on where the clock goes (it eases out, it never ends in one frame).
 watch(
     () => props.playing,
     (playing) => {
         if (!playing) return;
         glide.cancel();
         fade.drop();
-        timeline.settle();
+        timeline.yieldClock();
     },
 );
 
@@ -376,19 +382,26 @@ const restingId = computed(() =>
 // ── The track ───────────────────────────────────────────────────────────────
 const TICKS: LaneTrackTick[] = [0, 25, 50, 75, 100].map((t) => ({ key: t, at: t, label: `${t}%` }));
 
-/** Any hand on the clock ends a walk or a blend in flight where it stands. */
+/** Any hand on the clock ends a walk where it stands; a blend in flight runs
+ *  on where the hand takes the clock. */
 const takeClock = () => {
     glide.cancel();
     fade.drop();
     goingTo.value = null;
-    timeline.settle();
+    timeline.yieldClock();
 };
+/** A scrub is under way (the band's press, or its key, until it lifts). */
+let scrubbing = false;
 const onScrubStart = () => {
     takeClock();
+    scrubbing = true;
     emit("scrubStart");
 };
 const onScrub = (percent: number) => seekTo(percent / 100);
-const onScrubEnd = () => emit("scrubEnd");
+const onScrubEnd = () => {
+    scrubbing = false;
+    emit("scrubEnd");
+};
 
 /** Go to a stop: the scene holds there, and the clock walks to it (leaving at
  *  the speed it had), so the element turns into the stop's pose. Under
@@ -396,15 +409,19 @@ const onScrubEnd = () => emit("scrubEnd");
 const goTo = (stop: ChannelStop) => {
     const v0 = props.playing ? loopSpeed() : 0;
     if (props.playing) machine.dispatch({ type: "PAUSE" });
-    timeline.settle();
+    // a blend in flight runs on while the clock walks; an earlier seat still
+    // owed to a fade gives way to this one
+    timeline.yieldClock();
     glide.cancel();
+    fade.drop();
     goingTo.value = stop.id;
     const to = Math.min(END, stop.percent / 100);
     const arrived = () => (goingTo.value = null);
     if (prefersReducedMotion()) {
         // already there: nothing to hide
         if (!props.playing && Math.abs(clockNow() - to) < 1e-6) return arrived();
-        if (fade.fadeThrough(() => (seekTo(to), arrived()))) return;
+        // a fade already going out takes this seat with what it owes, unseen
+        if (fade.fadeThrough(() => (seekTo(to), arrived()), true)) return;
     }
     glide.glideTo(to, v0, arrived);
 };
@@ -478,7 +495,7 @@ const canAdd = computed(() => {
 const canRemoveHere = computed(() => restingId.value !== null && timeline.canRemove.value);
 
 const addAtPlayhead = () => {
-    const id = timeline.add(progress.value);
+    const id = timeline.add(progress.value, heldAt());
     if (id === null) return;
     // Rest the playhead on the new stop (it sits on the whole percent).
     const stop = stops.value.find((s) => s.id === id);

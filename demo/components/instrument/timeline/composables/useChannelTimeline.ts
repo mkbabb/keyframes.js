@@ -246,8 +246,14 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
      *  the group's composite take it from here). */
     onCommit?: (animation: KeyframesAnimation<any>) => void;
     /** Runs after each frame of a pose blend's recompile, with the playhead
-     *  the blend holds (it re-poses the element in place there). */
-    onBlendFrame?: (at: number) => void;
+     *  the blend holds (it re-poses the element in place there), or null once
+     *  a hand has the clock (it re-poses the element wherever the clock is). */
+    onBlendFrame?: (at: number | null) => void;
+    /** The clock as it stands (0–1): a blend whose clock another hand moved
+     *  lets that hand have it. */
+    clock?: () => number;
+    /** Nothing moves the clock (paused; no walk, scrub or drag under way). */
+    clockRests?: () => boolean;
     /** Under reduced motion: hides the element while `swap` lands (a fade
      *  out and in), in place of the blend. False when it cannot (the blend
      *  runs instead). */
@@ -284,9 +290,9 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
     };
     const commit = () => opts.onCommit?.(getAnimation());
 
-    const record = () => {
+    const record = (snapshot: Frames = frames()) => {
         const h = historyFor(getAnimation());
-        h.past.push(frames());
+        h.past.push(snapshot);
         if (h.past.length > HISTORY_CAPACITY) h.past.shift();
         h.future.length = 0;
         syncHistory();
@@ -308,29 +314,59 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
     // from that pose. Ending it on its last frame first turned the element 88°
     // in one frame for Remove then Mod+Z 90 ms later, and 93° for two quick
     // undos.
-    let blend: { finish: () => void; drop: () => Pose } | null = null;
-    /** End a blend in flight on its last frame (a hand on the clock does). */
-    const settle = () => blend?.finish();
+    //
+    // A hand on the clock (a tap's walk to a stop, a scrub, a drag, Play)
+    // never ends a blend in one frame either: ending it on its last frame
+    // turned the die 32 to 59° in one frame for a tap 135 to 180 ms after
+    // Remove, and 26 to 45° for Play. The blend runs on wherever the clock
+    // goes, and lets go only where that changes nothing on screen. A stop of
+    // the channel's own that carries it ends on its own values, so it lets go
+    // at the blend's end. The blend's own stop shapes the motion either side
+    // of it: at the blend's end it leaves if the pose at the clock is the same
+    // without it (a linear channel), else on the first frame the clock reaches
+    // a stop, and a clock come to rest beside it hands its pose to a new blend
+    // there.
+    interface Blend {
+        /** A hand took the clock: the blend stops holding its playhead. */
+        yieldClock: () => void;
+        /** Let go where it stands: frames clean, nothing painted, no commit. */
+        drop: () => void;
+        /** A move put `now` in place of the frame `was`. */
+        moved: (was: Frames[number], now: Frames[number]) => void;
+        /** The frames as they stand once it lets go. */
+        clean: () => Frames;
+    }
+    let blend: Blend | null = null;
     /** Let a blend in flight go where it stands, its frames clean and nothing
-     *  painted: the pose on screen, for the next blend to leave from (null
-     *  when none runs). */
-    const takeOver = (): Pose | null => blend?.drop() ?? null;
+     *  painted: the pose on screen at `at`, for the next blend to leave from
+     *  (null when none runs, or while playing). */
+    const takeOver = (at: number | null): Pose | null => {
+        if (!blend) return null;
+        const shown = at === null ? null : sample(getAnimation(), at);
+        blend.drop();
+        return shown;
+    };
+    /** A hand took the clock: a blend in flight runs on where the clock goes. */
+    const yieldClock = () => blend?.yieldClock();
+    /** The channel's frames as they stand once a blend in flight lets go. */
+    const cleanFrames = (): Frames => blend?.clean() ?? frames();
 
     const write = (next: Frames, at: number | null, done: () => void, shown: Pose | null = null) => {
-        settle();
+        takeOver(null);
         const animation = getAnimation();
         const from = at === null ? null : (shown ?? sample(animation, at));
         apply(next);
         const to = at === null ? null : sample(animation, at);
         const mixer = from && to && !samePose(from, to) ? mixerOf(animation, from, to) : null;
-        if (at === null || !from || !mixer) return done();
+        if (at === null || !from || !to || !mixer) return done();
 
         const resting = next.find(
             (f) => f.start.kind === "percent" && Math.abs(f.start.value - at) * 100 <= STOP_REST_EPSILON,
         );
         const own = resting ? null : bridgeAt(animation, at, from);
-        const carrier = resting ?? own;
-        if (!carrier) return done();
+        const first = resting ?? own;
+        if (!first) return done();
+        let carrier: Frames[number] = first;
         const declared = carrier.vars;
         if (own) hidden.value = own.id;
         carrier.vars = shaped(from) as typeof carrier.vars;
@@ -340,16 +376,22 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         let walked = 0;
         let last: number | null = null;
         let finished = false;
-        /** The pose this blend last painted. */
-        let current = from;
+        let mixed = false;
+        /** The blend re-poses its playhead each frame until a hand takes the clock. */
+        let holds = true;
+        /** The clock where the last frame found it. */
+        let seen = at;
+        const clock = () => (holds ? at : (opts.clock?.() ?? at));
+        const without = () => frames().filter((f) => f !== own);
         /** Put the frames back clean: the carrier takes its own values, or leaves. */
         const end = (): boolean => {
             if (finished) return false;
             finished = true;
             if (frame) cancelAnimationFrame(frame);
+            frame = 0;
             blend = null;
             if (own) {
-                apply(frames().filter((f) => f !== own));
+                apply(without());
                 hidden.value = null;
             } else {
                 carrier.vars = declared;
@@ -360,27 +402,85 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         const finish = () => {
             if (end()) done();
         };
-        const drop = (): Pose => {
-            end();
-            return current;
+        /** The blend's own stop leaves now if the pose at the clock is the
+         *  same without it; else it stays, as it was. */
+        const leftUnseen = (): boolean => {
+            const c = clock();
+            seen = c;
+            const kept = animation.templateFrames;
+            const before = sample(animation, c);
+            apply(without());
+            const after = sample(animation, c);
+            if (before && after && samePose(before, after)) {
+                finished = true;
+                blend = null;
+                hidden.value = null;
+                done();
+                return true;
+            }
+            apply(kept);
+            return false;
+        };
+        /** Whether the clock reached a stop between two frames. */
+        const reachedStop = (a: number, b: number): boolean => {
+            const lo = Math.min(a, b) - 1e-9;
+            const hi = Math.max(a, b) + 1e-9;
+            return frames().some(
+                (f) => f !== own && f.start.kind === "percent" && f.start.value >= lo && f.start.value <= hi,
+            );
+        };
+        /** The clock came to rest beside the blend's own stop: a new blend
+         *  there takes the pose on screen to the channel's own. */
+        const handOver = () => {
+            const c = clock();
+            const pose = sample(animation, c);
+            if (end()) write(frames(), c, done, pose);
         };
         const step = (now: number) => {
             frame = 0;
-            // the first frame drawn already moves: it covers one frame; a
-            // stalled frame covers at most two, so a stall never eats the blend
-            walked += last === null ? ONE_FRAME_MS : Math.min(2 * ONE_FRAME_MS, now - last);
-            last = now;
-            const u = Math.min(1, walked / BLEND_MS);
-            if (u >= 1) return finish();
-            const mixed = sample(mixer, u * u * (3 - 2 * u));
-            if (!mixed) return finish();
-            current = mixed;
-            carrier.vars = shaped(mixed) as typeof carrier.vars;
-            apply(frames());
-            opts.onBlendFrame?.(at);
+            // another hand moved the clock (the transport's own scrub): it has it
+            if (holds && opts.clock && Math.abs(opts.clock() - at) > 1e-6) holds = false;
+            if (!mixed) {
+                // the first frame drawn already moves: it covers one frame; a
+                // stalled frame covers at most two, so a stall never eats the blend
+                walked += last === null ? ONE_FRAME_MS : Math.min(2 * ONE_FRAME_MS, now - last);
+                last = now;
+                const u = Math.min(1, walked / BLEND_MS);
+                const pose = u < 1 ? sample(mixer, u * u * (3 - 2 * u)) : null;
+                if (pose) {
+                    carrier.vars = shaped(pose) as typeof carrier.vars;
+                    apply(frames());
+                    opts.onBlendFrame?.(holds ? at : null);
+                    frame = requestAnimationFrame(step);
+                    return;
+                }
+                // a stop of the channel's own ends on its own values, and the
+                // blend's own on the playhead it holds: letting go changes nothing
+                if (!own || holds) return finish();
+                // the blend's own stop, beside a clock a hand moved: it holds
+                // the pose the blend went to, and leaves if nothing changes
+                mixed = true;
+                carrier.vars = shaped(to) as typeof carrier.vars;
+                apply(frames());
+                if (leftUnseen()) return;
+                opts.onBlendFrame?.(null);
+            }
+            const c = clock();
+            if (reachedStop(seen, c)) return finish();
+            seen = c;
+            if (opts.clockRests?.()) return handOver();
             frame = requestAnimationFrame(step);
         };
-        blend = { finish, drop };
+        blend = {
+            yieldClock: () => {
+                holds = false;
+            },
+            drop: () => void end(),
+            moved: (was, now) => {
+                if (carrier === was) carrier = now;
+            },
+            clean: () => without().map((f) => (f === carrier ? { ...f, vars: declared } : f)),
+        };
         opts.onBlendFrame?.(at);
         // reduced motion: the old pose holds until the element is unseen, and
         // the new one is there when it fades back in
@@ -403,46 +503,49 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         return Math.round(Math.min(hi, Math.max(lo, percent)));
     };
 
-    /** Move a stop (one recompile; no history, no commit: a drag's frame). */
+    /** Move a stop (one recompile; no history, no commit: a drag's frame).
+     *  A blend in flight runs on: its stop follows the move. */
     const place = (id: number, percent: number): number => {
-        settle();
         const at = landing(id, percent);
         const current = stops.value.find((s) => s.id === id);
         if (!current || Math.abs(current.percent - at) < 1e-9) return current?.percent ?? at;
-        apply(
-            frames().map((f) =>
-                f.id === id ? { ...f, start: { kind: "percent" as const, value: at / 100 } } : f,
-            ),
-        );
+        const list = frames();
+        const was = list.find((f) => f.id === id);
+        if (!was) return current.percent;
+        const now = { ...was, start: { kind: "percent" as const, value: at / 100 } };
+        blend?.moved(was, now);
+        apply(list.map((f) => (f === was ? now : f)));
         return at;
     };
 
     /** A whole move (a key's): one history entry, one commit. `at` is the
-     *  held playhead (null while playing): a move pressed inside a blend
-     *  blends on from the pose on screen. */
+     *  held playhead (null while playing), whose pose blends: the stop the
+     *  playhead rests on, moved by Shift+Arrow, turned the die 41° in one
+     *  frame. Pressed inside a blend, it leaves from the pose on screen. */
     const move = (id: number, percent: number, at: number | null = null): void => {
         const current = stops.value.find((s) => s.id === id);
         if (!current || Math.abs(current.percent - landing(id, percent)) < 1e-9) return;
-        const shown = at === null ? null : takeOver();
+        const shown = takeOver(at) ?? (at === null ? null : sample(getAnimation(), at));
         record();
         place(id, percent);
-        if (shown) write(frames(), at, commit, shown);
-        else commit();
+        write(frames(), at, commit, shown);
     };
 
-    /** A drag: one history entry at its start, a recompile per frame, one commit at its end. */
+    /** A drag: one history entry at its start, a recompile per frame, one
+     *  commit at its end. A drag is a hand: a blend in flight runs on. */
     const beginMove = () => {
-        settle();
-        record();
+        yieldClock();
+        record(cleanFrames());
         const startFrames = historyFor(getAnimation()).past.at(-1);
         return {
             to: (id: number, percent: number) => place(id, percent),
             end: () => {
                 const h = historyFor(getAnimation());
-                const moved = !sameStarts(startFrames, frames());
+                const moved = !sameStarts(startFrames, cleanFrames());
                 if (!moved && h.past.at(-1) === startFrames) h.past.pop();
                 syncHistory();
-                if (moved) commit();
+                // a blend still in flight commits as it lets go
+                if (moved && !blend) commit();
             },
         };
     };
@@ -457,7 +560,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
      *  null when nothing went. */
     const remove = (id: number, at: number | null = null): Removal | null => {
         if (!canRemove.value || !stops.value.some((s) => s.id === id)) return null;
-        const shown = takeOver();
+        const shown = takeOver(at);
         // read after the take-over: a blend's carrier holds its own values again
         const removed = getAnimation().templateFrames.find((f) => f.id === id)!;
         record();
@@ -481,7 +584,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         const start = removal.frame.start;
         if (start.kind !== "percent") return false;
         if (stops.value.some((s) => Math.abs(s.percent - start.value * 100) < STOP_MIN_GAP)) return false;
-        const shown = takeOver();
+        const shown = takeOver(at);
         const list = frames();
         record();
         write([...list, removal.frame], at, commit, shown);
@@ -499,15 +602,16 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
      *  channel's own shape: flat CSS declarations, or an object channel's
      *  nested values. Pressed inside a blend, the new stop holds the pose the
      *  blend was going to, and the element blends on there from the pose on
-     *  screen. */
-    const add = (progress: number): number | null => {
+     *  screen; `at` is the held playhead (null while playing). */
+    const add = (progress: number, at: number | null = null): number | null => {
         if (!canAddAt(progress)) return null;
         const animation = getAnimation();
         const percent = Math.round(progress * 100);
-        const shown = takeOver();
+        const dropped = blend !== null;
+        const shown = takeOver(at);
         const values = sample(animation, percent / 100);
         if (!values) {
-            if (shown) commit();
+            if (dropped) commit();
             return null;
         }
         const vars: Record<string, unknown> = {};
@@ -532,7 +636,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
     const undo = (at: number | null = null): boolean => {
         const h = historyFor(getAnimation());
         if (h.past.length === 0) return false;
-        const shown = takeOver();
+        const shown = takeOver(at);
         const prev = h.past.pop()!;
         h.future.push(frames());
         syncHistory();
@@ -542,7 +646,7 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
     const redo = (at: number | null = null): boolean => {
         const h = historyFor(getAnimation());
         if (h.future.length === 0) return false;
-        const shown = takeOver();
+        const shown = takeOver(at);
         const next = h.future.pop()!;
         h.past.push(frames());
         syncHistory();
@@ -572,8 +676,8 @@ export function useChannelTimeline(getAnimation: () => KeyframesAnimation<any>, 
         canAddAt,
         undo,
         redo,
-        /** End a pose blend in flight on its last frame. */
-        settle,
+        /** A hand took the clock: a pose blend in flight runs on where it goes. */
+        yieldClock,
         canUndo: computed(() => historyLength.value.past > 0),
         canRedo: computed(() => historyLength.value.future > 0),
     };
