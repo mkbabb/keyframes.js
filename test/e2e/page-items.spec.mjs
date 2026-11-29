@@ -139,6 +139,10 @@ const filmPicker = (page, ms) =>
         ms,
     );
 
+/** The picker's rows: how strongly they show (1 = whole). */
+const rowsInk = (dialog) =>
+    dialog.locator(".specimen-grid-group").evaluate((el) => Number(getComputedStyle(el).opacity));
+
 /** The first row of the picker's list that shows (a family heading or a
  *  curve) and how far below the list's top edge it stands. */
 const firstRowShown = (dialog) =>
@@ -242,6 +246,8 @@ test.describe("the easing picker: wider and searchable", () => {
                 expect(minHeight, "no frame shorter than the box before the clear").toBeGreaterThanOrEqual(before.height - 1);
                 expect(maxShift, "no frame moves the box").toBeLessThanOrEqual(1);
                 expect(await dialog.locator(".specimen-tile").count()).toBeGreaterThan(20);
+                await page.waitForTimeout(300);
+                expect(await rowsInk(dialog), "the whole list shows").toBe(1);
             } finally {
                 await ctx.close();
             }
@@ -303,6 +309,7 @@ test.describe("the easing picker: wider and searchable", () => {
                 const back = await firstRowShown(dialog);
                 expect(back.name, "the row the reader was at").toBe(place.name);
                 expect(Math.abs(back.at - place.at), "and where it stood").toBeLessThanOrEqual(1);
+                expect(await rowsInk(dialog), "the list shows").toBe(1);
             } finally {
                 await ctx.close();
             }
@@ -337,6 +344,7 @@ test.describe("the easing picker: wider and searchable", () => {
                     else await option.click();
                     const seen = await frames;
                     await page.waitForTimeout(300);
+                    expect(await rowsInk(dialog), `${family}: its rows show`).toBe(1);
                     for (const key of ["height", "top"]) {
                         const from = seen[0][key];
                         const to = seen.at(-1)[key];
