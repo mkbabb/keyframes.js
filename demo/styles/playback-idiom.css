@@ -56,9 +56,12 @@
    wash. N-1 (X.KF.W13.e) — the "accent border" this comment promised, its
    hover declaration and its transition entry are all DELETED: there is no
    border box on a glass `.button` to paint (`.button { border: 0 }`). X-DS pass 1 (KF-P1-10): the tinted glow and the
-   1px rise are DELETED, so the 12% wash is the whole hover. */
+   1px rise are DELETED, so the 12% wash is the whole hover. The pressed ink
+   fades with the plate: it cut to the accent while the arrow still stood. */
 .btn-playback {
-    transition: background var(--duration-fast, 150ms) var(--ease-standard);
+    transition:
+        background var(--duration-fast, 150ms) var(--ease-standard),
+        color var(--duration-fast, 150ms) var(--ease-standard);
 }
 .btn-playback:hover {
     background: color-mix(in srgb, var(--color-progress) 12%, transparent);

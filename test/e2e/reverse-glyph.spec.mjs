@@ -8,6 +8,8 @@
  *   the two never show together.
  * - A press undone mid-way turns back from where the arrow stands: it rises
  *   at once and never falls again, and its mirror never rises.
+ * - The disc's ink fades to its pressed colour with the plate, under either
+ *   motion; it does not cut while the arrow still stands.
  *
  * Each press is read from the moment it lands: the disc's running
  * transitions are paused and stepped through their whole course, so the
@@ -62,6 +64,14 @@ const swap = (page, undoAt) =>
             const flip = btn.querySelector('[data-glyph="flip"]');
             const mirror = btn.querySelector('[data-glyph="mirrored"]');
             const o = (e) => +getComputedStyle(e).opacity;
+            // A colour as painted (8-bit sRGB), whatever space it is written in.
+            const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+            const ink = () => {
+                paint.clearRect(0, 0, 1, 1);
+                paint.fillStyle = getComputedStyle(btn).color;
+                paint.fillRect(0, 0, 1, 1);
+                return [...paint.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+            };
             const pressed = () => btn.getAttribute("aria-pressed") === "true";
             // The press lands within Vue's flush, before the next frame, so
             // the swap is caught at its first instant.
@@ -74,6 +84,7 @@ const swap = (page, undoAt) =>
                 for (const a of anims) a.pause();
                 return anims;
             };
+            const inkBefore = ink();
             let anims = await press();
             let atUndo = null;
             if (undoAt != null) {
@@ -85,10 +96,10 @@ const swap = (page, undoAt) =>
             const rows = [];
             for (let t = 0; t <= 400; t += 4) {
                 anims.forEach((a, i) => (a.currentTime = start[i] + t));
-                rows.push({ t, arrow: o(flip), mirror: o(mirror) });
+                rows.push({ t, arrow: o(flip), mirror: o(mirror), ink: ink() });
             }
             for (const a of btn.getAnimations({ subtree: true })) a.finish();
-            return { rows, atUndo, pressed: btn.getAttribute("aria-pressed") };
+            return { rows, atUndo, inkBefore, inkAfter: ink(), pressed: btn.getAttribute("aria-pressed") };
         },
         { disc: DISC, undoAt },
     );
@@ -141,3 +152,30 @@ test("a press undone mid-way turns the arrow back from where it stands", async (
     expect(rows.at(-1).arrow).toBe(1);
     expect(rows.at(-1).mirror).toBe(0);
 });
+
+for (const motion of ["reduce", "no-preference"]) {
+    test.describe(`the ink, ${motion === "reduce" ? "reduced" : "normal"} motion`, () => {
+        test.use({ contextOptions: { reducedMotion: motion } });
+
+        test("a press fades the disc's ink to its pressed colour, and back", async ({ page }) => {
+            await page.goto(springUrl());
+            await page.locator(DISC).first().waitFor({ state: "visible", timeout: 20_000 });
+            await page.waitForTimeout(800);
+            for (const want of ["true", "false"]) {
+                const { rows, inkBefore, inkAfter, pressed } = await swap(page);
+                expect(pressed).toBe(want);
+                // Within one step of 8-bit rounding (the fade is drawn in oklab).
+                const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
+                expect(same(inkAfter, inkBefore)).toBe(false);
+                // It starts from the ink it had, ends at the new one, and
+                // passes through the colours between.
+                expect(rows[0].ink).toEqual(inkBefore);
+                expect(same(rows.at(-1).ink, inkAfter)).toBe(true);
+                const between = new Set(
+                    rows.filter((r) => !same(r.ink, inkBefore) && !same(r.ink, inkAfter)).map((r) => r.ink.join()),
+                );
+                expect(between.size).toBeGreaterThanOrEqual(5);
+            }
+        });
+    });
+}
