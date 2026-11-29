@@ -12,13 +12,15 @@
 const LEAVING = '[data-leave-key][data-state="closed"]';
 
 /**
- * Resolves once every glass surface leaving now has finished its leave (at
- * once when none is leaving).
+ * Resolves once every glass surface leaving now that matches `only` has
+ * finished its leave (at once when none is leaving).
  *
- * @param within where to look for leaving surfaces; the whole page by default.
+ * @param only a selector the leaving content must match (a role, say), so a
+ *   caller waits on the surfaces it means and not on, for one, a tooltip
+ *   closing under the pressed control.
  */
-export function surfacesLeft(within: ParentNode = document): Promise<void> {
-    const leaving = [...within.querySelectorAll<HTMLElement>(LEAVING)];
+export function surfacesLeft(only: string): Promise<void> {
+    const leaving = [...document.querySelectorAll<HTMLElement>(LEAVING)].filter((el) => el.matches(only));
     return Promise.all(leaving.map(left)).then(() => undefined);
 }
 

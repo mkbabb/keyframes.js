@@ -94,9 +94,11 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         (document as unknown as { startViewTransition: unknown }).startViewTransition = startVT;
         // A closing Select's content: glass keys it (`data-leave-key`), reka
         // marks it data-state="closed" while it leaves, and glass dispatches
-        // `leave-finished` from it once the leave's last frame has run.
+        // `leave-finished` from it once the leave's last frame has run. It is a
+        // listbox (reka's SelectContentImpl renders `role: "listbox"` beside the state).
         closing = document.createElement("div");
         closing.setAttribute("data-leave-key", "v-select");
+        closing.setAttribute("role", "listbox");
         closing.setAttribute("data-state", "closed");
         document.body.append(closing);
     });
@@ -164,6 +166,24 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         expect(startVT).not.toHaveBeenCalled();
         closing.setAttribute("data-state", "open");
         await flush();
+        expect(startVT).toHaveBeenCalledTimes(1);
+        expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
+    });
+
+    it("does not wait on a tooltip closing under the press: only a list, a menu or a dialog holds the swap", async () => {
+        // FORTY-SIXTH A — every dock seat is a tooltip's trigger; the tooltip
+        // glass keys and closes on the press is not an overlay the swap draws.
+        closing.remove();
+        const tooltip = document.createElement("div");
+        tooltip.setAttribute("data-leave-key", "v-tooltip");
+        tooltip.setAttribute("data-state", "closed");
+        document.body.append(tooltip);
+        const { mutate, run } = mountSwitch();
+        await scenesModule.loadScene(HOME_SCENE_ID);
+        run(HOME_SCENE_ID);
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        await flush();
+        expect(tooltip.isConnected).toBe(true);
         expect(startVT).toHaveBeenCalledTimes(1);
         expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
     });

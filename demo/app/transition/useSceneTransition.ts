@@ -1,7 +1,7 @@
 import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
-import { clearDockSwap, dockWidths, markDockSwap } from "../dock/dockSwap";
+import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
 import { surfacesLeft } from "@utils/surfacesLeft";
 
 /**
@@ -52,6 +52,16 @@ import { surfacesLeft } from "@utils/surfacesLeft";
  * (`backend: "immediate"`), so the no-VT path falls through to the engine-
  * dogfooding `SpringProgress` cross-dissolve (`useSceneSwap`) UNCHANGED — the
  * dogfood fallback is preserved, not removed.
+ *
+ * FORTY-SIXTH A (the motion law: reduced motion is a fade, never a cut) —
+ * under `prefers-reduced-motion: reduce` the swap is still a View Transition,
+ * typed only `kf-page` (not lateral) and with nothing named but the page (App.vue unnames every element
+ * for it): the new page fades in over the old, opacity only, over
+ * REDUCED_FADE_MS (`fadeInPage`). kf's dispatch used to snap there
+ * (`respectReducedMotion`, its default), so the docks, the transport and the
+ * die changed between two frames. The fade is an animation of the new page's
+ * image (WAAPI): glass's reduced-motion sheet sets every View-Transition
+ * pseudo-element's CSS animation to `none`.
  *
  * a11y MANDATORY: View Transitions morph layout but do not manage focus. On
  * `finished` we route focus to the new scene's host container (`tabindex="-1"`),
@@ -113,8 +123,9 @@ export function useSceneTransition(opts: {
         // DOM update the root is marked with the docks that grow or shrink,
         // and the dock-swap look draws the wider plate (@app/dock/dockSwap).
         const docks = dockWidths();
+        const reduced = prefersReducedMotion();
         let land: (() => void) | null = null;
-        const { finished, backend } = viewTransition(async () => {
+        const { ready, finished, backend } = viewTransition(async () => {
             const commit = performance.now();
             const ready = whenSceneReady(id);
             mutate(id);
@@ -122,8 +133,16 @@ export function useSceneTransition(opts: {
             await nextTick();
             markDockSwap(docks);
             performance.measure("scene-swap:commit", { start: commit });
-        }, { types: ["lateral"] });
+        }, { types: reduced ? [PAGE_TRANSITION] : ["lateral", PAGE_TRANSITION], respectReducedMotion: false });
         lastSwapBackend.value = backend;
+        if (reduced && backend === "view-transition") void ready.then(fadeInPage);
+        // Each gliding dock's window stays where the swap laid it, though
+        // glass's fold narrows the box beneath it mid-swap (@app/dock/dockSwap).
+        if (!reduced && backend === "view-transition") {
+            void ready.then(() => {
+                if (gen === generation) pinDockGlides();
+            });
+        }
         finished.finally(() => {
             if (gen === generation) {
                 root.style.removeProperty("--route-direction");
@@ -136,6 +155,41 @@ export function useSceneTransition(opts: {
     }
 
     return { runSceneSwitch, lastSwapBackend, onSceneContent };
+}
+
+/**
+ * The page change's own View-Transition type. Every name and rule the site
+ * sets for a page change (the docks, the die, the panes, the route window,
+ * the reduced-motion fade) matches `:active-view-transition-type(kf-page)`,
+ * never every transition: glass's theme flip is a View Transition too, and a
+ * dock named through it is a backdrop root that blurs nothing behind it.
+ */
+export const PAGE_TRANSITION = "kf-page";
+
+/** The reduced-motion swap's one fade: within the canon's band for a surface
+ *  that appears (100 to 200 ms), on glass's entrance curve. */
+const REDUCED_FADE_MS = 160;
+
+function prefersReducedMotion(): boolean {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Under reduced motion: the new page's image fades in over the old one,
+ *  which stands at full strength beneath it, so what both pages share holds
+ *  still and only what changes crosses. */
+function fadeInPage(): void {
+    const root = document.documentElement;
+    const ease = getComputedStyle(root).getPropertyValue("--ease-out").trim() || "ease-out";
+    try {
+        root.animate([{ opacity: 0 }, { opacity: 1 }], {
+            pseudoElement: "::view-transition-new(root)",
+            duration: REDUCED_FADE_MS,
+            easing: ease,
+            fill: "both",
+        });
+    } catch {
+        // An engine without pseudo-element animations: the swap ends at once.
+    }
 }
 
 /** The sign of the move along the dock's scene order (Home first, at 0). */
@@ -158,9 +212,19 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
  * to read the exit's animations, and the destination chunk resolves beside it
  * (`Promise.allSettled` in `runSceneSwitch`), so the wait is the list's own
  * fade and no more.
+ *
+ * FORTY-SIXTH A ("the press waits") — only a closing overlay's leave holds
+ * the swap: a list, a menu or a dialog (`OVERLAY`). Every dock seat is a
+ * tooltip's trigger, and a tooltip closing on the press is not waited for:
+ * the lateral swap does not draw the old page, so its fade runs on in the
+ * live page. (The test used to be any animation under `[data-state="closed"]`,
+ * which caught the pressed seat's own press and hover transitions and held
+ * every press 150 to 340 ms before the swap began; served, 1440 and 390, 1x.)
  */
+const OVERLAY = '[role="listbox"], [role="menu"], [role="dialog"]';
+
 async function settleClosingOverlays(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    await surfacesLeft();
+    await surfacesLeft(OVERLAY);
     await nextTick();
 }

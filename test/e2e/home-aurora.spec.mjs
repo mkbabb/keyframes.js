@@ -101,17 +101,22 @@ test("2. leaving Home, the wash fades out while it still draws, never in one fra
     // The wash is gone at the end...
     expect(frames.at(-1).o).toBeNull();
     // ...and on its way out it was painted part-way, its renderer still
-    // drawing, and it took its time: from the last frame at full strength to
-    // the first without it, 200 ms or more (its fade is 240 ms). Read as time,
-    // not as a count of frames: a loaded machine paints the swap's frames
-    // 50 to 80 ms apart.
+    // drawing, and it took its time: from the fade's start (the last frame at
+    // its full strength, its rest) to the first frame without it, 200 ms or
+    // more (its fade is 240 ms). Read as time, not as a count of frames: a
+    // loaded machine paints the swap's frames 50 to 80 ms apart. The start is
+    // the rest itself, not nine tenths of it: the fade eases in, so it spends
+    // its first 60 ms above nine tenths, and a measure from there read a
+    // 240 ms fade as 180 ms whenever those frames were painted (the press
+    // answered sooner, O60 judge).
     const between = frames.filter((f) => f.o !== null && f.o > 0.05 * rest && f.o < 0.9 * rest);
     expect(between.length, `frames part-way out (rest ${rest})`).toBeGreaterThanOrEqual(1);
     expect(between.filter((f) => f.drawn === false), "frames fading a torn-down wash").toEqual([]);
     const gone = frames.findIndex((f) => f.o === null);
-    const lastFull = frames.slice(0, gone).findLastIndex((f) => f.o >= 0.9 * rest);
+    const lastFull = frames.slice(0, gone).findLastIndex((f) => f.o >= 0.999 * rest);
+    const trace = frames.slice(Math.max(0, lastFull), gone + 1).map((f) => `${Math.round(f.t - frames[lastFull].t)}:${f.o?.toFixed(3) ?? "-"}`).join(" ");
     expect(lastFull, "a frame at full strength before the leave").toBeGreaterThanOrEqual(0);
-    expect(frames[gone].t - frames[lastFull].t, "ms from full strength to gone").toBeGreaterThanOrEqual(200);
+    expect(frames[gone].t - frames[lastFull].t, `ms from full strength to gone: ${trace}`).toBeGreaterThanOrEqual(200);
 });
 
 test.describe("under reduced motion", () => {

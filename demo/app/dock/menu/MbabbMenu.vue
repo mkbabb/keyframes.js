@@ -468,7 +468,7 @@ let shortcutsReturn: HTMLElement | null = null;
 // holds the dock open and keeps the menu's focus return declined across it.
 async function afterMenuExit(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    await surfacesLeft();
+    await surfacesLeft('[role="menu"]');
 }
 async function openShortcuts(returnTo: HTMLElement | null, fromMenu = false): Promise<void> {
     shortcutsReturn = returnTo;

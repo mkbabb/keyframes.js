@@ -57,7 +57,7 @@
    `--vt-ease`, set on the root for the transition: App.vue). Named only while
    a transition runs, as the scene host and the docks are (a standing name is
    a backdrop root). */
-:root:active-view-transition .graph-camera {
+:root:active-view-transition-type(kf-page) .graph-camera {
     view-transition-name: kf-subject;
     view-transition-class: gl-list-item;
 }
