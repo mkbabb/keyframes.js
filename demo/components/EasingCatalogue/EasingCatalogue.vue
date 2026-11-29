@@ -711,12 +711,14 @@ const hold = (drawer: HTMLElement) => {
 /** The hold goes. `land` lands the rows' top and fold on the drawer's own
  *  height; without it the fold the hold kept stands. Where the landed height
  *  differs from the held one the drawer eases between them, never a step.
- *  The plate is a whole panel resizing: 0.25 s up to 40 px and up to 0.45 s
- *  for 320 px, longer as the root of the distance (a larger thing moves
- *  later and longer), leaving its rest at no speed and reaching its end
- *  exactly (motion canon, P0a; glass's standard curve, no overshoot on a
- *  control). At 0.2 s a 17 px change on a phone landed two fifths of itself
- *  in one long frame. */
+ *  The plate is a whole panel resizing (motion canon, P0a: 0.25 to 0.45 s):
+ *  0.35 s up to 40 px and up to 0.45 s for 320 px, longer as the root of the
+ *  distance (a larger thing moves later and longer), on a symmetric ease that
+ *  leaves rest at no speed and reaches its end at none, with no overshoot on
+ *  a control. Its peak speed is under two thirds of glass's standard curve's:
+ *  on that curve, over 0.2 to 0.25 s, one long frame (45 ms on a loaded
+ *  machine) carried a 17 px change on a phone two fifths of the way. The
+ *  rows' fade (0.2 s) lands before the stretch ends. */
 const release = (drawer: HTMLElement, land?: () => void) => {
     const was = held;
     if (!was) {
@@ -736,8 +738,8 @@ const release = (drawer: HTMLElement, land?: () => void) => {
             { minBlockSize: `${to}px`, maxBlockSize: `${to}px` },
         ],
         {
-            duration: 250 + 200 * Math.sqrt(Math.min(1, Math.max(0, (travel - 40) / 280))),
-            easing: token("--ease-standard", "ease-in-out"),
+            duration: 350 + 100 * Math.sqrt(Math.min(1, Math.max(0, (travel - 40) / 280))),
+            easing: "ease-in-out",
         },
     );
     sizeEase = ease;

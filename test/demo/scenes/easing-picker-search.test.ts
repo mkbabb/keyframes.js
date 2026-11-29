@@ -301,7 +301,7 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
             const [from, to] = eases[0]!.frames;
             expect(from).toMatchObject({ minBlockSize: "384px", maxBlockSize: "384px" });
             expect(to).toMatchObject({ minBlockSize: "252px", maxBlockSize: "252px" });
-            expect(Number(eases[0]!.opts.duration)).toBeGreaterThanOrEqual(250);
+            expect(Number(eases[0]!.opts.duration)).toBeGreaterThanOrEqual(350);
             expect(Number(eases[0]!.opts.duration)).toBeLessThanOrEqual(450);
             expect(host.querySelector<HTMLElement>(".specimen-grid-group")!.style.opacity, "the grid shows").toBe("");
         } finally {
