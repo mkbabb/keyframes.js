@@ -128,6 +128,16 @@ function stepsOf(rows) {
     return steps;
 }
 
+/** How fast the die turned into each recorded frame (degrees per ms of the
+ *  frame, a frame being at least a 60th of a second). A loaded machine stalls
+ *  frames, and a blend or a walk then covers two frames' worth in one (its
+ *  stall cap), which a turn per frame reads as a leap; a cut is a turn far
+ *  faster than any motion of the die. */
+function turnRates(rows) {
+    const steps = stepsOf(rows.map((r) => r.tf));
+    return steps.map((a, i) => a / Math.max(rows[i + 1].t - rows[i].t, 1000 / 60));
+}
+
 /** In the page, on frame-exact beats: run `beats[i].act` on the frame
  *  `beats[i].frame` after the recording starts, and record the die's
  *  transform on every frame until `frames`. Pressing inside a blend this way
@@ -136,7 +146,8 @@ function stepsOf(rows) {
 async function dieOnBeats(page, beats, frames = 60) {
     return stepsOf((await framesOnBeats(page, beats, frames)).map((r) => r.tf));
 }
-/** As `dieOnBeats`, each frame's transform and how much of the die shows. */
+/** As `dieOnBeats`, each frame's transform, how much of the die shows, and
+ *  when it was drawn. */
 async function framesOnBeats(page, beats, frames = 60) {
     return page.evaluate(
         ({ beats, frames }) =>
@@ -174,7 +185,7 @@ async function framesOnBeats(page, beats, frames = 60) {
                 const tick = () => {
                     let shown = 1;
                     for (let e = die; e; e = e.parentElement) shown *= Number(getComputedStyle(e).opacity);
-                    out.push({ tf: getComputedStyle(die).transform, shown });
+                    out.push({ tf: getComputedStyle(die).transform, shown, t: performance.now() });
                     for (const beat of beats) if (beat.frame === n) acts[beat.act]();
                     n += 1;
                     if (n <= frames) requestAnimationFrame(tick);
@@ -190,11 +201,9 @@ async function framesOnBeats(page, beats, frames = 60) {
  *  bends there), and the playhead resting on it. */
 async function bentOnStop(page, touch = false) {
     await trackBox(page);
-    const press = async (loc) => {
-        const b = await loc.boundingBox();
-        if (touch) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
-        else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-    };
+    // a locator's own press scrolls its target into view (the phone sheet's
+    // verbs sit under its fold)
+    const press = (loc) => (touch ? loc.tap() : loc.click());
     const pause = page.locator('[aria-label="Pause animation"]').first();
     if (await pause.count()) await press(pause);
     await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
@@ -424,14 +433,20 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
             await page.waitForTimeout(600);
         };
 
+        // A lone walk or blend turns the die at most about 1°/ms here; the
+        // cuts fc384d1a made ran at 2.6 to 4.8°/ms.
+        const rates = (rows) => turnRates(rows).map((r) => r.toFixed(2)).join(" ");
+        const fastest = (rows) => Math.max(...turnRates(rows));
+
         // Remove, then Enter on the last keyframe nine frames into its blend
         // (about 150 ms): fc384d1a ended the blend in one frame (58° at 1440)
-        const walk = await dieOnBeats(page, [
+        const walk = await framesOnBeats(page, [
             { frame: 1, act: "remove" },
             { frame: 9, act: "enterLast" },
         ]);
-        expect(walk.filter((d) => d > 0.05).length, `it moved: ${show(walk)}`).toBeGreaterThanOrEqual(5);
-        expect(Math.max(...walk), `no frame leaps: ${show(walk)}`).toBeLessThan(35);
+        const walkSteps = stepsOf(walk.map((r) => r.tf));
+        expect(walkSteps.filter((d) => d > 0.05).length, `it moved: ${show(walkSteps)}`).toBeGreaterThanOrEqual(5);
+        expect(fastest(walk), `no frame leaps (°/ms): ${rates(walk)}`).toBeLessThan(2);
         await expect(page.locator(".timeline-stop").last()).toHaveAttribute("aria-current", "true");
 
         // the stop back, the playhead on it: Remove, then Play nine frames in
@@ -440,12 +455,15 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
         await expect(page.locator(".timeline-stop")).toHaveCount(3);
         await page.waitForTimeout(400);
         await restOnStop();
-        const play = await dieOnBeats(page, [
+        const play = await framesOnBeats(page, [
             { frame: 1, act: "remove" },
             { frame: 9, act: "play" },
         ]);
-        expect(Math.max(...play), `no frame leaps: ${show(play)}`).toBeLessThan(30);
-        await page.locator('[aria-label="Pause animation"]').first().click();
+        expect(fastest(play), `no frame leaps (°/ms): ${rates(play)}`).toBeLessThan(2);
+        // the run ends at 100 % on its own; a slow machine may still be in it
+        const pause = page.locator('[aria-label="Pause animation"]').first();
+        if (await pause.count()) await pause.click();
+        await expect(page.locator('[aria-label="Play animation"]').first()).toBeVisible();
         await page.waitForTimeout(500);
         await page.keyboard.press("ControlOrMeta+z");
         await expect(page.locator(".timeline-stop")).toHaveCount(3);
@@ -454,9 +472,10 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
 
         // Shift+Right on the keyframe the playhead rests on: the pose blends
         // (fc384d1a: 41° in one frame)
-        const moved = await dieOnBeats(page, [{ frame: 1, act: "keymove" }]);
-        expect(moved.filter((d) => d > 0.05).length, `it moved: ${show(moved)}`).toBeGreaterThanOrEqual(5);
-        expect(Math.max(...moved), `no frame leaps: ${show(moved)}`).toBeLessThan(15);
+        const moved = await framesOnBeats(page, [{ frame: 1, act: "keymove" }]);
+        const movedSteps = stepsOf(moved.map((r) => r.tf));
+        expect(movedSteps.filter((d) => d > 0.05).length, `it moved: ${show(movedSteps)}`).toBeGreaterThanOrEqual(5);
+        expect(fastest(moved), `no frame leaps (°/ms): ${rates(moved)}`).toBeLessThan(1);
     });
 });
 
