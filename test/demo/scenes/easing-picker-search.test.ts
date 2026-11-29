@@ -310,6 +310,59 @@ describe("FIFTY-FIFTH — the dropdown easing picker is searchable", () => {
         }
     });
 
+    // The judge on aca0d3a2: a family pick's blank plate, between the old rows
+    // leaving and the new ones arriving, ran 83 to 192 ms at the desk under
+    // load against production's 41 to 92. The new rows were landed on their
+    // placeholder sizes, then waited until the drawer's height had held for
+    // two frames (three frames at least) before they faded in. They are now
+    // laid out at their rendered sizes from the first layout, so they land
+    // and fade in, and the plate starts its glide, as soon as the old rows
+    // are gone, with no frame waited between. Born red on aca0d3a2.
+    it("a family pick's new rows land and fade in as the old ones finish fading, no frame waited", async () => {
+        const { app } = await mount("menu");
+        const instant = Object.getOwnPropertyDescriptor(Element.prototype, "animate")!;
+        const setAnimate = (value: unknown) =>
+            Object.defineProperty(Element.prototype, "animate", { ...instant, value });
+        try {
+            const drawer = host.querySelector<HTMLElement>(".specimen-drawer")!;
+            const group = host.querySelector<HTMLElement>(".specimen-grid-group")!;
+            Object.defineProperty(drawer, "offsetHeight", {
+                configurable: true,
+                get: () => (host.querySelectorAll(".specimen-tile").length > 6 ? 384 : 252),
+            });
+            const started: string[] = [];
+            let endFade: () => void = () => {};
+            const fadedOut = new Promise<void>((r) => (endFade = r));
+            setAnimate(function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+                const last = frames[frames.length - 1];
+                if (this === group && last?.opacity === 1) started.push("rows fade in");
+                if (this === drawer && "minBlockSize" in (last ?? {})) started.push("plate glides");
+                const anim = (instant.value as (f: Keyframe[], o: unknown) => Animation).call(this, frames, opts);
+                if (last?.opacity !== 0) return anim;
+                return { ...anim, cancel() {}, finished: fadedOut.then(() => anim) } as unknown as Animation;
+            });
+            void pickFamily(app, "Sine");
+            for (let i = 0; i < 6; i++) await nextTick();
+            await new Promise((r) => setTimeout(r, 0));
+            expect(shown(), "mid fade-out: the old rows").toEqual(ALL_NAMES);
+            // From here no frame is drawn: whatever waits on one waits for good.
+            const frames: FrameRequestCallback[] = [];
+            vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+            endFade();
+            for (let i = 0; i < 6; i++) await nextTick();
+            await new Promise((r) => setTimeout(r, 0));
+            for (let i = 0; i < 6; i++) await nextTick();
+            const sine = GROUPS.find((g) => g.family === "Sine")!.items.map((i) => i.name);
+            expect(shown(), "the new rows are in").toEqual(sine);
+            expect(started, "with no frame drawn since the old rows went").toEqual(["plate glides", "rows fade in"]);
+            expect(group.style.opacity, "the grid is no longer held clear").toBe("");
+            expect(drawer.style.minBlockSize, "the hold is gone").toBe("");
+        } finally {
+            Object.defineProperty(Element.prototype, "animate", instant);
+            app.unmount();
+        }
+    });
+
     it("a query that finds nothing says so; Enter picks the first curve shown", async () => {
         const { app, picked } = await mount("menu");
         try {
