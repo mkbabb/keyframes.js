@@ -29,7 +29,12 @@
              the control that opens them (one home per control). The shell keeps
              no header slots: nothing filled them. -->
 
-        <Transition name="fade" appear>
+        <!-- FIFTY-FOURTH I — inside a page change the start screen comes and
+             goes with the swap (@styles/page-swap.css: out, then in), not by
+             its own fade as well: the fade's CSS stands down while a View
+             Transition runs, so it leaves the page at once and the swap's
+             image of it carries it out. -->
+        <Transition name="fade" appear :css="!viewTransitionRunning()">
             <!-- T.D9 (OD-4) — the start screen rides z-controls (above the
                  scene subject, below the docks): the φ-band hero deliberately
                  OVERLAPS the die ("it's OK if it sits a bit on top of the
@@ -50,7 +55,7 @@
                  STAY and are load-bearing: this box is the hero band's
                  containing block (its whole `top` derivation is measured from
                  here) and the stacking context the band paints inside. -->
-            <div v-if="showStartScreen" class="absolute inset-0 z-controls pointer-events-none">
+            <div v-if="showStartScreen" class="start-screen absolute inset-0 z-controls pointer-events-none">
                 <slot name="start-screen"></slot>
             </div>
         </Transition>
@@ -109,6 +114,7 @@
 import { provide, ref } from "vue";
 
 import { initIOSPlatformClass } from "@utils/iosTextEntry";
+import { viewTransitionRunning } from "@utils/viewTransition";
 import AnimationControlsGroup from "@components/instrument/transport/AnimationControlsGroup.vue";
 
 import type { AnimationGroup } from "@mkbabb/keyframes.js";
