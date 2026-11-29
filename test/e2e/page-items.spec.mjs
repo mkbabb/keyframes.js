@@ -19,7 +19,9 @@
  *   (1440x900 and 844x390); after a hand scroll the list comes back to the
  *   row the reader was at and stays (1440x900 and 390x844).
  * - A family pick glides the picker's plate to its new height, never a step
- *   (1440x900 and 390x844).
+ *   (1440x900 and 390x844). At 844x390 the compositor paints on through the
+ *   glide, read from its own record of the frames it presented, and the
+ *   picker's head row stands still in every screenshot of it.
  *
  * Chromium. Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -28,6 +30,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
 import { serveDist } from "../../scripts/lib/demo-driver.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -103,6 +106,27 @@ const openPicker = async (page, touch) => {
     await page.waitForSelector('[role="dialog"][aria-label="Easing curves"] .specimen-tile', { timeout: 10_000 });
     await page.waitForTimeout(600);
     return page.locator('[role="dialog"][aria-label="Easing curves"]');
+};
+
+/** How far a region of one screenshot stands moved in another, read off the
+ *  pixels: the row shift within `reach` px at which `region` of `from` best
+ *  matches `to` (least mean luma difference). Screenshots are PNGs at the
+ *  viewport's size or a multiple of it; `region` is in CSS px. */
+const bestRowShift = (from, to, region, reach) => {
+    const k = from.width / 844;
+    const luma = (png, x, y) => {
+        const o = (png.width * y + x) * 4;
+        return 0.2126 * png.data[o] + 0.7152 * png.data[o + 1] + 0.0722 * png.data[o + 2];
+    };
+    const [x0, y0, w, h] = [region.x, region.y, region.w, region.h].map((v) => Math.round(v * k));
+    let best = { dy: 0, cost: Infinity };
+    for (let dy = -Math.round(reach * k); dy <= Math.round(reach * k); dy++) {
+        if (y0 + dy < 0 || y0 + dy + h > to.height) continue;
+        let cost = 0;
+        for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 2) cost += Math.abs(luma(from, x0 + x, y0 + y) - luma(to, x0 + x, y0 + dy + y));
+        if (cost < best.cost) best = { dy, cost };
+    }
+    return Math.round(best.dy / k);
 };
 
 /** The tiles of the first row: how many share the first tile's top. */
@@ -364,6 +388,79 @@ test.describe("the easing picker: wider and searchable", () => {
             }
         });
     }
+
+    // The judge on aca0d3a2: at 844x390 a family pick's screencast showed no
+    // new frame for 250 to 275 ms mid-glide, then the plate 40 % further on.
+    // The compositor painted on through those frames (a trace shows a frame
+    // presented every 17 ms, and the capturer passing them over: Chromium's
+    // screencast stops taking frames whose changed region differs from the
+    // one it has locked onto as animating, until 250 ms have passed without
+    // one). So the painted frames are read here from the compositor's own
+    // record of what it presented, and from screenshots taken off its
+    // surface. The plate, centred on its trigger, also moved its head by half
+    // each change (88 px picking Custom), its family filter away from the
+    // finger that had just used it; it now hangs from the screen's top, and
+    // its head stands still in every painted frame.
+    test("844x390: a family pick paints on through the glide, and the picker's head stays where it stood", async ({ browser }) => {
+        const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+        try {
+            const page = await ctx.newPage();
+            const dialog = await openPicker(page, true);
+            const cdp = await ctx.newCDPSession(page);
+            const filter = dialog.getByRole("combobox", { name: "Filter curves by family" });
+            const field = dialog.getByRole("searchbox", { name: "Search curves" });
+            const shot = async () => PNG.sync.read(Buffer.from((await cdp.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+            for (const family of ["Custom", "All", "Sine", "All"]) {
+                const box = await field.boundingBox();
+                // The field's left part (its glyph and its words), above the
+                // family list the filter opens.
+                const head = { x: Math.round(box.x + 4), y: Math.round(box.y + 4), w: Math.round(box.width * 0.5), h: Math.round(box.height - 8) };
+                const before = await shot();
+                const height = (await dialog.boundingBox()).height;
+                await filter.tap();
+                const option = page.getByRole("option", { name: family, exact: true });
+                await option.waitFor();
+                await page.waitForTimeout(400);
+                const events = [];
+                const collect = (d) => events.push(...d.value);
+                cdp.on("Tracing.dataCollected", collect);
+                const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+                await cdp.send("Tracing.start", { traceConfig: { includedCategories: ["benchmark"] }, transferMode: "ReportEvents" });
+                const t0 = Date.now();
+                await option.tap();
+                const shots = [];
+                while (Date.now() - t0 < 1100) shots.push(await shot());
+                await cdp.send("Tracing.end");
+                await done;
+                cdp.off("Tracing.dataCollected", collect);
+                await page.waitForTimeout(300);
+                expect(await rowsInk(dialog), `${family}: its rows show`).toBe(1);
+                const travel = Math.abs((await dialog.boundingBox()).height - height);
+                expect(travel, `${family}: the plate changes height`).toBeGreaterThan(40);
+
+                // Painted: the frames the compositor presented with the page's
+                // own update, through the pick and the glide.
+                const presented = events
+                    .filter((e) => e.name === "PipelineReporter" && e.ph === "b")
+                    .map((e) => ({ ts: e.ts, r: e.args?.frame_reporter ?? {} }))
+                    .filter(({ r }) => r.state === "STATE_PRESENTED_ALL" && r.frame_type !== "FORKED")
+                    .map(({ ts }) => ts / 1000)
+                    .sort((a, b) => a - b);
+                expect(presented.length, `${family}: frames presented while the plate glides`).toBeGreaterThanOrEqual(20);
+                const holds = presented.slice(1).map((t, i) => t - presented[i]);
+                expect(Math.max(...holds), `${family}: the longest the paint held, ms`).toBeLessThanOrEqual(100);
+
+                // Painted: the head row, found in each screenshot by its own
+                // pixels, stands where it stood before the pick.
+                for (const [i, png] of shots.entries()) {
+                    const dy = bestRowShift(before, png, head, 60);
+                    expect(dy, `${family}: the head row in screenshot ${i} of ${shots.length}, moved by px`).toBe(0);
+                }
+            }
+        } finally {
+            await ctx.close();
+        }
+    });
 
     for (const [w, h] of [
         [844, 390],

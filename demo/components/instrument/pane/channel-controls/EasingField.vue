@@ -80,10 +80,14 @@
                  a sheet at the screen's right) the room above or below the
                  trigger is under half the screen, which showed the field and a
                  sliver of the first row; so the picker opens beside the sheet,
-                 over the stage, and takes the screen's height. -->
+                 over the stage, and takes the screen's height. It hangs from
+                 the screen's top there (`sheetTop`), so its head row stays
+                 where the finger left it when a family pick changes the rows
+                 under it, and only its foot moves. -->
             <PopoverContent
                 :side="besideSheet ? 'left' : 'bottom'"
-                :align="besideSheet ? 'center' : 'start'"
+                align="start"
+                v-bind="sheetTop ?? {}"
                 aria-label="Easing curves"
                 class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] flex-col"
                 :class="
@@ -146,10 +150,10 @@ import { NumericAnimation } from "@mkbabb/keyframes.js";
 import { easeInOutCubic } from "@mkbabb/value.js/easing";
 import { Separator } from "@mkbabb/glass-ui";
 import { Label } from "@mkbabb/glass-ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@mkbabb/glass-ui/popover";
+import { Popover, PopoverContent, PopoverTrigger, type PopoverVirtualElement } from "@mkbabb/glass-ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 import { ChevronDown, Pencil } from "@lucide/vue";
-import { onScopeDispose, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onScopeDispose, ref, useId, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import EasingCatalogue from "@components/EasingCatalogue/EasingCatalogue.vue";
 import { EASING_GROUPS } from "@utils/reference-data/easingGroups";
@@ -186,6 +190,26 @@ const coarse = useMediaQuery("(pointer: coarse)");
 /** The short layout (ControlsPaneWrapper's own query): the controls are a
  *  sheet at the screen's right, and the picker opens beside it. */
 const besideSheet = useMediaQuery("(max-width: 1023px) and (max-height: 500px)");
+/** There the picker hangs from the screen's top, 1rem in (glass's own
+ *  collision inset), beside the trigger's column. Centred on its trigger, the
+ *  plate grew and shrank about its middle on a family pick, so its search
+ *  field and family filter slid by half the change (88 px picking Custom at
+ *  844x390), the filter away from the finger that had just used it. Pinned,
+ *  the head row stays and only the foot moves, as at the desk. */
+const sheetTop = computed((): { reference: PopoverVirtualElement } | null => {
+    const trigger = triggerEl.value;
+    if (!besideSheet.value || !trigger) return null;
+    return {
+        reference: {
+            getBoundingClientRect: () => {
+                const r = trigger.getBoundingClientRect();
+                const inset = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+                return new DOMRect(r.left, inset, r.width, 0);
+            },
+            contextElement: trigger,
+        },
+    };
+});
 const onOpenFocus = (e: Event) => {
     if (!coarse.value) return;
     e.preventDefault();
