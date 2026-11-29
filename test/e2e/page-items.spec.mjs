@@ -16,7 +16,10 @@
  *   290 px or more, at 1366x768 200 px or more, at 1280x800 and 1024x768
  *   165 px or more, and the pane does not scroll.
  * - Emptying the picker's search field neither shrinks nor moves its popover
- *   (1440x900 and 844x390).
+ *   (1440x900 and 844x390); after a hand scroll the list comes back to the
+ *   row the reader was at and stays (1440x900 and 390x844).
+ * - A family pick glides the picker's plate to its new height, never a step
+ *   (1440x900 and 390x844).
  *
  * Chromium. Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -109,6 +112,49 @@ const firstRowCount = (dialog) =>
         return tops.filter((t) => t === tops[0]).length;
     });
 
+/** Every frame of the open picker for `ms`: its box, the drawer's scroll and
+ *  the grid's opacity. */
+const filmPicker = (page, ms) =>
+    page.evaluate(
+        (ms) =>
+            new Promise((resolve) => {
+                const d = document.querySelector('[role="dialog"][aria-label="Easing curves"]');
+                const out = [];
+                const t0 = performance.now();
+                const tick = () => {
+                    const r = d.getBoundingClientRect();
+                    const drawer = d.querySelector(".specimen-drawer");
+                    const group = d.querySelector(".specimen-grid-group");
+                    out.push({
+                        top: r.top,
+                        height: r.height,
+                        scroll: drawer.scrollTop,
+                        ink: Number(getComputedStyle(group).opacity),
+                    });
+                    if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+                    else resolve(out);
+                };
+                requestAnimationFrame(tick);
+            }),
+        ms,
+    );
+
+/** The first row of the picker's list that shows (a family heading or a
+ *  curve) and how far below the list's top edge it stands. */
+const firstRowShown = (dialog) =>
+    dialog.evaluate((d) => {
+        const drawer = d.querySelector(".specimen-drawer");
+        const edge = drawer.getBoundingClientRect().top + drawer.clientTop;
+        const row = [...drawer.querySelectorAll(".catalogue-family, .specimen-tile")]
+            .map((el) => ({ el, r: el.getBoundingClientRect() }))
+            .filter(({ r }) => r.bottom > edge + 0.5)
+            .sort((a, b) => a.r.top - b.r.top)[0];
+        const name = row.el.classList.contains("catalogue-family")
+            ? row.el.textContent.trim()
+            : row.el.querySelector(".tile-name").textContent.trim();
+        return { name, at: row.r.top - edge };
+    });
+
 test.describe("the easing picker: wider and searchable", () => {
     test("1440x900: 640 px or wider, four tiles a row, and a search that filters", async ({ browser }) => {
         const ctx = await browser.newContext(DESK);
@@ -196,6 +242,115 @@ test.describe("the easing picker: wider and searchable", () => {
                 expect(minHeight, "no frame shorter than the box before the clear").toBeGreaterThanOrEqual(before.height - 1);
                 expect(maxShift, "no frame moves the box").toBeLessThanOrEqual(1);
                 expect(await dialog.locator(".specimen-tile").count()).toBeGreaterThan(20);
+            } finally {
+                await ctx.close();
+            }
+        });
+    }
+
+    // The re-judge on 280f40bb: after a hand scroll, the cleared list faded
+    // back in near where the reader left it, then jumped to its top in one
+    // frame at 64 to 96 % opacity (the selected curve's rest, run after the
+    // fade-in). On a phone the picker came back up to 104 px shorter. The
+    // cleared list now returns to the row the reader was at and stays, and the
+    // box keeps its height and place on every frame.
+    for (const [name, opts] of [
+        ["1440x900", DESK],
+        ["390x844", PHONE],
+    ]) {
+        test(`${name}: emptying the search after a hand scroll brings the list back where it stood`, async ({ browser }) => {
+            const ctx = await browser.newContext(opts);
+            try {
+                const page = await ctx.newPage();
+                const dialog = await openPicker(page, !!opts.hasTouch);
+                const list = await dialog.locator(".specimen-drawer").boundingBox();
+                if (opts.hasTouch) {
+                    const cdp = await ctx.newCDPSession(page);
+                    await cdp.send("Input.synthesizeScrollGesture", {
+                        x: Math.round(list.x + list.width / 2),
+                        y: Math.round(list.y + list.height * 0.75),
+                        xDistance: 0,
+                        yDistance: -320,
+                        speed: 800,
+                        gestureSourceType: "touch",
+                    });
+                } else {
+                    await page.mouse.move(list.x + list.width / 2, list.y + list.height / 2);
+                    await page.mouse.wheel(0, 400);
+                }
+                await page.waitForTimeout(800);
+                const scrolled = await dialog.locator(".specimen-drawer").evaluate((el) => el.scrollTop);
+                expect(scrolled, "the list was scrolled by hand").toBeGreaterThan(100);
+                const place = await firstRowShown(dialog);
+                const box = await dialog.boundingBox();
+                const search = dialog.getByRole("searchbox", { name: "Search curves" });
+                if (opts.hasTouch) await search.tap();
+                else await search.click();
+                await search.pressSequentially("qq", { delay: 40 });
+                await page.waitForTimeout(700);
+                const frames = filmPicker(page, 900);
+                await search.press("ControlOrMeta+A");
+                await search.press("Backspace");
+                const seen = await frames;
+                await page.waitForTimeout(300);
+                seen.forEach((f, i) => {
+                    expect(Math.abs(f.height - box.height), `frame ${i}: the box keeps its height`).toBeLessThanOrEqual(1);
+                    expect(Math.abs(f.top - box.y), `frame ${i}: the box keeps its place`).toBeLessThanOrEqual(1);
+                    const prev = seen[i - 1];
+                    if (prev && Math.min(prev.ink, f.ink) > 0.05)
+                        expect(Math.abs(f.scroll - prev.scroll), `frame ${i}: the list in view does not jump`).toBeLessThanOrEqual(1);
+                });
+                const back = await firstRowShown(dialog);
+                expect(back.name, "the row the reader was at").toBe(place.name);
+                expect(Math.abs(back.at - place.at), "and where it stood").toBeLessThanOrEqual(1);
+            } finally {
+                await ctx.close();
+            }
+        });
+    }
+
+    // The re-judge on 280f40bb: a family pick at the desk dropped the plate
+    // 132 to 155 px in one frame (Sine to Steps), and the way back to All grew
+    // it 78 px in one, at the desk and on a phone alike. The plate now glides
+    // to its new height: no frame lands more than two fifths of the travel, the
+    // glide takes five frames or more, and no frame passes either rest
+    // (motion canon, P0a).
+    for (const [name, opts] of [
+        ["1440x900", DESK],
+        ["390x844", PHONE],
+    ]) {
+        test(`${name}: a family pick glides the plate to its new height`, async ({ browser }) => {
+            const ctx = await browser.newContext(opts);
+            try {
+                const page = await ctx.newPage();
+                const touch = !!opts.hasTouch;
+                const dialog = await openPicker(page, touch);
+                const filter = dialog.getByRole("combobox", { name: "Filter curves by family" });
+                for (const family of ["Sine", "All", "Steps", "All"]) {
+                    if (touch) await filter.tap();
+                    else await filter.click();
+                    const option = page.getByRole("option", { name: family, exact: true });
+                    await option.waitFor();
+                    await page.waitForTimeout(400);
+                    const frames = filmPicker(page, 1100);
+                    if (touch) await option.tap();
+                    else await option.click();
+                    const seen = await frames;
+                    await page.waitForTimeout(300);
+                    for (const key of ["height", "top"]) {
+                        const from = seen[0][key];
+                        const to = seen.at(-1)[key];
+                        const travel = Math.abs(to - from);
+                        const values = seen.map((f) => f[key]);
+                        const steps = seen.slice(1).map((f, i) => Math.abs(f[key] - seen[i][key]));
+                        const what = `${family}: the plate's ${key} ${Math.round(from)} → ${Math.round(to)}`;
+                        expect(Math.min(...values), `${what}, no frame below both rests`).toBeGreaterThanOrEqual(Math.min(from, to) - 1);
+                        expect(Math.max(...values), `${what}, no frame past both rests`).toBeLessThanOrEqual(Math.max(from, to) + 1);
+                        if (travel <= 4) continue;
+                        expect(Math.max(...steps), `${what}, no frame lands two fifths of it`).toBeLessThanOrEqual(travel * 0.4);
+                        expect(steps.filter((s) => s > 0.5).length, `${what}, over five frames or more`).toBeGreaterThanOrEqual(5);
+                    }
+                }
             } finally {
                 await ctx.close();
             }
