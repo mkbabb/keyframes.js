@@ -211,10 +211,12 @@
         <!-- An upright phone's sheet truly closes: it is there only while the
              controls are open (the transport dock's Controls seat opens it),
              so the stage holds the screen at rest. It arrives and leaves by a
-             fade on the site's own clock (`fadeSheet`, `sheetLeaving`): on
-             its way out the plate fades where it stands, and glass closes the
-             dialog only once it is at opacity 0, so glass's drop to its chrome
-             floor and its removal are never seen. A short landscape phone
+             fade on the site's own clock (`fadeSheet`, `sheetLeaving`; under
+             reduced motion it arrives by glass's own fade): on
+             its way out the plate and glass's frost under it fade where they
+             stand, and glass closes the dialog only once they are at opacity
+             0, so glass's drop to its chrome floor and its removal are never
+             seen. A short landscape phone
              keeps the side rail, always shown. -->
         <!-- KF-SKEL-9 — the `controls-drawer--stage-*` emission is DELETED (the
              decision is the emitter's, taken whole in `AnimationControlsGroup`;
@@ -702,7 +704,10 @@ const atFull = shallowRef(false);
 // fades where it stands; once the fade has run, glass closes it, unseen
 // (glass's own exit slides a sheet with detents off on its spring). The fade
 // is a Web Animation: it turns round from the opacity it has, and the close
-// waits on it. Reduced motion takes the same fade, shorter.
+// waits on it. It runs on the plate and on glass's frost under it (the graded
+// halo) alike. Reduced motion leaves by the same fade, shorter, and arrives
+// by glass's own: there glass fades a sheet with detents in where it stands,
+// the plate and its frost on one clock.
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const SHEET_IN_MS = 200;
 const SHEET_OUT_MS = 180;
@@ -712,16 +717,29 @@ const sheetFading = shallowRef(false);
 // mounts the pane and can run long), so its whole fade is seen.
 const sheetArriving = shallowRef(false);
 let sheetFade: Animation | null = null;
+let haloFade: Animation | null = null;
+/** Glass's frost under the plate: the graded halo, the plate's sibling, which
+ *  glass paints at the plate's own opacity. A fade of the plate alone left it
+ *  whole on the stage, and it slid off (or, under reduced motion, faded) on
+ *  glass's clock after the plate had gone. */
+const sheetHalo = (el: HTMLElement): HTMLElement | null =>
+    el.parentElement?.querySelector<HTMLElement>(':scope > [data-slot="glass-graded-halo"]') ?? null;
+const cancelFade = (): void => {
+    sheetFade?.cancel();
+    haloFade?.cancel();
+    sheetFade = haloFade = null;
+};
 /** The plate's opacity as it reads now (null when there is no plate). */
 const sheetOpacity = (): number | null => {
     const el = sheetEl();
     return el ? Number(getComputedStyle(el).opacity) : null;
 };
-/** Fade the plate from `from` to `to`; null when there is no plate. */
+/** Fade the plate and its frost from `from` to `to`; the plate's run, or null
+ *  when there is no plate. */
 const fadeSheet = (from: number, to: 0 | 1): Animation | null => {
     const el = sheetEl();
     if (!el || typeof el.animate !== "function") return null;
-    sheetFade?.cancel();
+    cancelFade();
     const fallback = to === 1 ? "ease-out" : "ease-in";
     const token = getComputedStyle(el).getPropertyValue(`--${fallback}`).trim();
     const timing = (easing: string): KeyframeAnimationOptions => ({
@@ -730,15 +748,18 @@ const fadeSheet = (from: number, to: 0 | 1): Animation | null => {
         fill: "forwards",
     });
     const frames = [{ opacity: from }, { opacity: to }];
-    let fade: Animation;
-    try {
-        fade = el.animate(frames, timing(token || fallback));
-    } catch {
-        // An easing this engine cannot read (a `linear()` token on an older one).
-        fade = el.animate(frames, timing(fallback));
-    }
-    sheetFade = fade;
-    return fade;
+    const run = (target: HTMLElement): Animation => {
+        try {
+            return target.animate(frames, timing(token || fallback));
+        } catch {
+            // An easing this engine cannot read (a `linear()` token on an older one).
+            return target.animate(frames, timing(fallback));
+        }
+    };
+    const halo = sheetHalo(el);
+    haloFade = halo ? run(halo) : null;
+    sheetFade = run(el);
+    return sheetFade;
 };
 const endFade = (): void => {
     // glass returns focus to the opener when the dialog closes on a focus
@@ -775,9 +796,7 @@ watch(
             sheetArriving.value = false;
             const fade = fadeSheet(from, 1);
             fade?.finished.then(() => {
-                if (sheetFade !== fade) return;
-                fade.cancel();
-                sheetFade = null;
+                if (sheetFade === fade) cancelFade();
             }, () => {});
         };
         // A plate still shown (on its way out) turns back from where it is.
@@ -785,6 +804,10 @@ watch(
             void nextTick(() => arrive(shown));
             return;
         }
+        // Under reduced motion glass's own fade brings a new plate in (a fade
+        // of the site's over it ended first, and the plate dipped back to
+        // glass's in its next frame).
+        if (reducedMotion.value) return;
         sheetArriving.value = true;
         void nextTick(() =>
             requestAnimationFrame(() =>
@@ -795,7 +818,7 @@ watch(
         );
     },
 );
-onBeforeUnmount(() => sheetFade?.cancel());
+onBeforeUnmount(cancelFade);
 const activeSnap = computed<number | null>({
     get: () =>
         !props.storedControls.isControlsPanelOpen && !sheetFading.value
@@ -1035,9 +1058,12 @@ watch(
 }
 /* The upright phone sheet (portalled, so unscoped): on its way out it holds
    opacity 0 until glass removes it, and takes no press (the fade itself is the
-   wrapper's Web Animation). */
+   wrapper's Web Animation). Glass's frost under it holds with it. */
 .controls-drawer-content[data-side="bottom"][data-leaving] {
     opacity: 0;
     pointer-events: none;
+}
+.controls-drawer-content[data-side="bottom"][data-leaving] ~ [data-slot="glass-graded-halo"] {
+    opacity: 0;
 }
 </style>
