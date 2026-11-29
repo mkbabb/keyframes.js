@@ -433,8 +433,9 @@ test.describe("desk (1440x900, mouse): nothing jumps", () => {
             await page.waitForTimeout(600);
         };
 
-        // A lone walk or blend turns the die at most about 1°/ms here; the
-        // cuts fc384d1a made ran at 2.6 to 4.8°/ms.
+        // A walk under a blend turns the die at most about 1.4°/ms here (23.5°
+        // in a 17 ms frame); fc384d1a's cut nine frames in ran at 3.1°/ms
+        // (80.4° in a 26 ms frame), and its key's move at 2.5°/ms.
         const rates = (rows) => turnRates(rows).map((r) => r.toFixed(2)).join(" ");
         const fastest = (rows) => Math.max(...turnRates(rows));
 
