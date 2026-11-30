@@ -38,7 +38,6 @@ function makeGroup(): AnimationGroup<any> {
 const storedOptions = (): StoredAnimationGroupControlOptions => ({
     selectedControl: "controls",
     selectedAnimation: "fade",
-    isTimelineExpanded: false,
     isControlsPanelOpen: true,
 });
 

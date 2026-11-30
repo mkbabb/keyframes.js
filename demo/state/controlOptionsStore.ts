@@ -15,7 +15,6 @@ export type StoredAnimationGroupControlOptions = {
     // paths assign it) — typed so the assignment needs no `as any` (J.W2 S6 /
     // LS-20).
     selectedAnimation: string | null;
-    isTimelineExpanded: boolean;
     isControlsPanelOpen: boolean;
     /** The cube's skin (the `cube` bucket only); absent = `"crayon"`. One
      *  writer (MbabbMenu's radio group), one reader (CubeScene → CubeTarget). */
@@ -45,7 +44,6 @@ const defaultStoredAnimationGroupControlOptions: StoredAnimationGroupControlOpti
     {
         selectedControl: "controls",
         selectedAnimation: "",
-        isTimelineExpanded: false,
         isControlsPanelOpen: true,
     };
 

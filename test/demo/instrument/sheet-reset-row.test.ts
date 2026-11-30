@@ -96,7 +96,6 @@ async function openSequenceSheet(w: number, ht: number) {
         selectedAnimation: "sequence",
         selectedControl: "controls",
         isControlsPanelOpen: false,
-        isTimelineExpanded: false,
     });
     const el = document.createElement("div");
     document.body.appendChild(el);

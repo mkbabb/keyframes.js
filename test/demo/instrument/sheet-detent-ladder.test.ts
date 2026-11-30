@@ -104,7 +104,6 @@ async function mountAt(w: number, ht: number, stageMode: "subject" | "editor", o
         selectedAnimation: "a",
         selectedControl: "controls",
         isControlsPanelOpen: open,
-        isTimelineExpanded: false,
     });
     const group = {
         animations: { a: { animation: { id: "a" }, layer: undefined } },
@@ -163,7 +162,6 @@ describe("the mobile sheet's detent ladder", () => {
             selectedAnimation: "a",
             selectedControl: "controls",
             isControlsPanelOpen: false,
-            isTimelineExpanded: false,
         });
         const el = document.createElement("div");
         document.body.appendChild(el);
@@ -244,7 +242,6 @@ describe("the mobile sheet's detent ladder", () => {
             selectedAnimation: "a",
             selectedControl: "controls",
             isControlsPanelOpen: true,
-            isTimelineExpanded: false,
         });
         const calls = { reset: 0, picked: [] as string[] };
         const el = document.createElement("div");

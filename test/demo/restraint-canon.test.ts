@@ -51,19 +51,20 @@ describe("K7 — no standing captions", () => {
     });
 });
 
-describe("K7 + K8 — the timeline opens holding the scene's keyframes", () => {
+describe("K7 + K8 → FIFTY-FOURTH C — the timeline is the scene's keyframes", () => {
     const timeline = noComments(read("demo/components/instrument/timeline/KeyframeTimeline.vue"));
-    it("no second Import beside the ribbon's", () => {
-        expect(timeline).not.toMatch(/Import \{\{\s*sceneSummary/);
-        expect(timeline.match(/>\s*Import\s*</g) ?? []).toHaveLength(1);
+    it("it is handed the channel itself, never a copy of its element or its CSS", () => {
+        const host = read("demo/components/instrument/pane/channel-controls/ChannelControls.vue");
+        expect(host).toMatch(/h\(Timeline, \{\s*ref: timelineRef,\s*animation,/);
+        expect(host).not.toMatch(/targets: animation\.targets/);
+        expect(timeline).not.toMatch(/cloneNode|createPreviewSubject|previewStage/);
     });
-    it("the empty notice shows only when the scene has no keyframes", () => {
-        expect(timeline).toMatch(/v-if="state\.keyframes\.length === 0 && !scene\?\.count"/);
+    it("no Import, no paste dialog: the Keyframes sheet is where CSS is pasted", () => {
+        expect(timeline).not.toMatch(/>\s*Import\s*</);
+        expect(timeline).not.toMatch(/CSSPasteDialog/);
     });
-    it("a fresh Timeline visit emits the scene's CSS itself", () => {
-        expect(read("demo/components/instrument/pane/channel-controls/ChannelControls.vue")).toMatch(
-            /channelState\.keyframesText \|\| emittedCss\.value/,
-        );
+    it("the empty notice shows only when the channel has no stops", () => {
+        expect(timeline).toMatch(/v-else-if="stops\.length === 0"/);
     });
 });
 

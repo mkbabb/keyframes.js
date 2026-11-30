@@ -54,7 +54,7 @@ describe("FORTY-SIXTH E — the address is the page", () => {
         const cube = getStoredAnimationGroupControlOptions("cube");
         expect(cube.cubeSkin).toBeUndefined();
         expect(cube.selectedAnimation).toBe("");
-        expect(cube.isTimelineExpanded).toBe(false);
+        expect(cube.selectedControl).toBe("controls");
         const { getStoredAnimationOptions } = await import("../../../demo/state/animationOptionsStore");
         expect(getStoredAnimationOptions("Rotations", "cube").animationOptions.duration).toBe("5s");
     });

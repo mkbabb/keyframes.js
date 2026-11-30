@@ -32,7 +32,6 @@ const storedOptions = (
 ): StoredAnimationGroupControlOptions => ({
     selectedControl: "controls",
     selectedAnimation: "",
-    isTimelineExpanded: false,
     isControlsPanelOpen: true,
     ...over,
 });
