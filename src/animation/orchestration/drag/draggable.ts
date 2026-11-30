@@ -55,12 +55,23 @@ export interface DragOptions {
      */
     springOptions?: Partial<SpringProgressOptions>;
     /**
-     * Velocity-sampling window in milliseconds. The release velocity is the
-     * average pointer velocity over the last `velocityWindow` ms of moves —
-     * a short window tracks flicks, a longer one smooths jitter. Default
-     * 100ms.
+     * Velocity-sampling window in milliseconds, per `Draggable`. The release
+     * velocity is the average pointer velocity over the last `velocityWindow`
+     * ms of moves — a short window tracks flicks, a longer one smooths jitter.
+     * Default 100ms.
      */
     velocityWindow?: number;
+    /**
+     * Write the pointer's value straight through while the pointer is down.
+     * Each move seats the spring AT the mapped (and, with {@link bounds},
+     * rubber-banded) pointer value at rest and emits it once, so `value` is
+     * the pointer's with no spring chasing it and no frame loop running. The
+     * spring starts only at release: from that last value, at the release
+     * velocity (the {@link velocityWindow} estimate), then snaps, bounds and
+     * flings as it would without this option. Default `false`: each move makes
+     * the pointer a live spring target the spring chases.
+     */
+    passThrough?: boolean;
     /**
      * Hard constraint on the value domain `[min, max]`. The drag cannot pull
      * the spring target beyond these limits (a clamp in value domain, BEFORE
@@ -131,6 +142,8 @@ export class Draggable {
     private readonly axis: DragAxis;
     private readonly transform: (clientCoord: number) => number;
     private readonly velocityWindow: number;
+    /** Write the pointer straight through while down (see {@link DragOptions.passThrough}). */
+    private readonly passThrough: boolean;
 
     /** Hard `[min, max]` value-domain constraint, or `undefined` (free). */
     private readonly bounds: { min: number; max: number } | undefined;
@@ -159,6 +172,7 @@ export class Draggable {
         this.axis = options?.axis ?? "x";
         this.transform = options?.transform ?? ((c) => c);
         this.velocityWindow = options?.velocityWindow ?? DEFAULT_VELOCITY_WINDOW;
+        this.passThrough = options?.passThrough ?? false;
         this.bounds = options?.bounds;
         this.rubberBand = options?.rubberBand ?? DEFAULT_RUBBER_BAND;
         this.snap =
@@ -278,7 +292,7 @@ export class Draggable {
         const value = this.coordOf(e);
         // Seat the spring AT the grab point with zero velocity — the drag
         // pins the value to the pointer; momentum starts at release.
-        this.spring.reset(value, 0);
+        this.spring.reset(this.passThrough ? this.applyBounds(value) : value, 0);
 
         this.samples = [{ value, t: e.timeStamp }];
     }
@@ -291,7 +305,10 @@ export class Draggable {
         // With `bounds` set, a coordinate past a limit is rubber-banded — the
         // boundary plus a fraction of the excess — so an over-drag resists
         // instead of tracking 1:1 (rubberBand 0 = hard clamp, 1 = pass-through).
-        this.spring.target = this.applyBounds(value);
+        // `passThrough` seats the spring at that value at rest instead: the
+        // value IS the pointer's, and nothing integrates until release.
+        if (this.passThrough) this.spring.reset(this.applyBounds(value), 0);
+        else this.spring.target = this.applyBounds(value);
         this.pushSample(value, e.timeStamp);
     }
 
@@ -319,9 +336,13 @@ export class Draggable {
         if (e.pointerId !== this.capturedPointerId) return;
         const el = this.element;
 
-        const value = this.coordOf(e);
-        this.pushSample(value, e.timeStamp);
+        const pointer = this.coordOf(e);
+        this.pushSample(pointer, e.timeStamp);
         const releaseVelocity = this.estimateVelocity();
+        // The spring leaves from the pointer — under `passThrough`, from the
+        // value the drag was showing (the rubber-banded pointer), so the
+        // release is position-continuous with the held drag.
+        const value = this.passThrough ? this.applyBounds(pointer) : pointer;
 
         if (el) this.endGesture(el);
 

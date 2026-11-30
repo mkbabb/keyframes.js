@@ -3,6 +3,13 @@
 <!-- CONVENTION: entries follow the 5.0.0 format — consumer-facing Breaking/Minor/Patch sections,
      no internal wave codes (Wn, Band X, Tranche Y). Keep planning language in docs/tranches/. -->
 
+## 6.6.0
+
+### Minor Changes (additive)
+
+- **`springKeyframes`: a spring as keyframes, to a tolerance you set.** `springKeyframes({ response, dampingFraction, initial, initialVelocity, target, tolerance })` returns keyframe `offsets` (in `[0, 1]`, strictly increasing) and `values` (from `initial` to exactly `target`), the `duration` they span in seconds, and `at(t)`, the spring's position and velocity at any time. Played linearly between frames (`element.animate()`'s default), the keyframes never stray from the true spring curve by more than `tolerance`, between frames as well as at them. They are placed adaptively, few where the curve is near-linear and many where it bends, so a looser tolerance gives fewer keyframes. The span is the spring's settle time for its rest envelope (`settleThreshold`, `velocitySettleThreshold`, absolute; the position band narrows to `tolerance / 2` when that is tighter). It takes the `SpringProgress` options and defaults, except `respectReducedMotion`, and reads the same closed form. To retarget a running spring, seed the next call from `at(t)`: position and velocity carry across the seam.
+- **`Draggable` pass-through.** `passThrough: true` (on `drag`, `Draggable` and each axis of `drag2D`) writes the pointer's value straight through while the pointer is down: each move seats the spring at the pointer's value at rest and emits it, so there is no spring lag and no frame loop during the drag. The spring starts at release, from that value at the release speed, then snaps, bounds and flings as before. Past `bounds`, the held value is rubber-banded and the release leaves from it. `velocityWindow` (already per `Draggable`) sets the release-speed window. Without the option, nothing changes.
+
 ## 6.5.0
 
 ### Minor Changes (additive)
