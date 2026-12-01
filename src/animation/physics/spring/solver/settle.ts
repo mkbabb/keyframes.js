@@ -73,12 +73,31 @@ export function settleTime(opts: SpringSettleOptions): number {
     }
 
     // Relative initial state: start at 0 with the target at 1.
-    const x0 = -1;
-    const omega = (2 * Math.PI) / response;
-    const omegaD = zeta < 1 ? omega * Math.sqrt(1 - zeta * zeta) : 0;
+    return lastExit(-1, v0, response, zeta, eps, epsV);
+}
 
-    // ── Analytic decay bound: E_x(t) ≥ |x(t)|, E_v(t) ≥ |v(t)|, non-increasing
-    // from `onset`. Same coefficients as `solvePreparedDampedHarmonic`.
+/**
+ * The analytic decay envelope of one relative trajectory: `bound(t)` is
+ * `[E_x, E_v]` with `E_x(t) ≥ |x(t)|`, `E_v(t) ≥ |v(t)|`, non-increasing from
+ * `onset`; `supBound(t, w)` bounds both over `[t, t + w]` for any `t ≥ 0`.
+ * Same coefficients as `solvePreparedDampedHarmonic`.
+ *
+ * Shared by {@link lastExit} and the spring keyframe sampler.
+ */
+interface DecayEnvelope {
+    bound(t: number): [number, number];
+    supBound(t: number, w: number): [number, number];
+    onset: number;
+}
+
+/** @internal — see {@link DecayEnvelope}. */
+export function decayEnvelope(
+    x0: number,
+    v0: number,
+    omega: number,
+    zeta: number,
+    omegaD: number,
+): DecayEnvelope {
     let bound: (t: number) => [number, number];
     // sup of the bound over [t, t + w]; the bound itself where it never rises.
     let supBound: (t: number, w: number) => [number, number] = (t) => bound(t);
@@ -120,6 +139,28 @@ export function settleTime(opts: SpringSettleOptions): number {
             return [e1 + e2, e1 * -r1 + e2 * -r2];
         };
     }
+    return { bound, supBound, onset };
+}
+
+/**
+ * Seconds until the relative trajectory `(x0, v0)` (both relative to the rest,
+ * `v0` in the same units per second) enters the envelope `|x| < eps ∧ |v| <
+ * epsV` and stays there — the LAST time it is outside. {@link settleTime} is
+ * this over the normalised step (`x0 = −1`); the inputs are not validated here.
+ *
+ * @internal — shared by {@link settleTime} and the spring keyframe sampler.
+ */
+export function lastExit(
+    x0: number,
+    v0: number,
+    response: number,
+    zeta: number,
+    eps: number,
+    epsV: number,
+): number {
+    const omega = (2 * Math.PI) / response;
+    const omegaD = zeta < 1 ? omega * Math.sqrt(1 - zeta * zeta) : 0;
+    const { bound, supBound, onset } = decayEnvelope(x0, v0, omega, zeta, omegaD);
     const boundInside = (t: number): boolean => {
         const [ex, ev] = bound(t);
         return ex < eps && ev < epsV;

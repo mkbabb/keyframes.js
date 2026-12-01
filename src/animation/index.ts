@@ -59,6 +59,16 @@ export { springTimingLUT, linearFromSamples } from "./physics/spring";
 // rest envelope (closed form, no stepping).
 export { settleTime } from "./physics/spring";
 export type { SpringSettleOptions } from "./physics/spring";
+// A spring sampled into keyframes at a tolerance the caller sets (adaptive knots
+// over the closed form, spanning the settle time), with the spring's state at
+// any time for a velocity-continuous retarget. For players that run keyframes
+// themselves (WAAPI), with no per-frame script and no `linear()` easing.
+export { springKeyframes } from "./physics/spring";
+export type {
+    SpringKeyframes,
+    SpringKeyframesOptions,
+    SpringState,
+} from "./physics/spring";
 // K-D6 (ESC-d1) — THE keyframe-selector serializer (`50%` / `entry` /
 // `entry 50%`). A value-free leaf (its value.js edge is an erased type import),
 // so it rides the LIGHT barrel; the heavy emitters import the same body.
