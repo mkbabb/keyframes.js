@@ -135,6 +135,100 @@ describe("Draggable passThrough — the pointer written straight through", () =>
         d.dispose();
     });
 
+    it("with snap, the release emission already reads the snap target", () => {
+        const el = makeEl();
+        const d = new Draggable({ axis: "x", passThrough: true, snap: [0, 300, 600] });
+        d.attach(el);
+        const released: Array<{ value: number; velocity: number; target: number }> = [];
+        d.subscribe((value, velocity) => {
+            if (!d.dragging) released.push({ value, velocity, target: d.spring.target });
+        });
+        firePointer(el, "pointerdown", { clientX: 100, t: 0 });
+        firePointer(el, "pointermove", { clientX: 150, t: 50 });
+        firePointer(el, "pointerup", { clientX: 200, t: 100 });
+
+        expect(released).toHaveLength(1);
+        // The target is final at the emission: 200 + 1000/5 projects to 400 → 300.
+        expect(released[0]!.target).toBe(300);
+        // The emitted state is the release itself: the value on show at the hand's speed.
+        expect(released[0]!.value).toBe(200);
+        expect(released[0]!.velocity).toBeCloseTo(1000, 9);
+        expect(d.spring.target).toBe(300);
+        d.dispose();
+    });
+
+    it("with bounds, the release emission already reads the bound it settles to", () => {
+        const el = makeEl();
+        const d = new Draggable({
+            axis: "x",
+            passThrough: true,
+            bounds: { min: 0, max: 100 },
+            rubberBand: 0.4,
+        });
+        d.attach(el);
+        const released: Array<{ value: number; velocity: number; target: number }> = [];
+        d.subscribe((value, velocity) => {
+            if (!d.dragging) released.push({ value, velocity, target: d.spring.target });
+        });
+        firePointer(el, "pointerdown", { clientX: 50, t: 0 });
+        firePointer(el, "pointermove", { clientX: 150, t: 50 });
+        firePointer(el, "pointerup", { clientX: 200, t: 100 });
+
+        expect(released).toHaveLength(1);
+        expect(released[0]!.target).toBe(100);
+        // The emission leaves from the banded value on show, 100 + 100 · 0.4.
+        expect(released[0]!.value).toBe(140);
+        expect(released[0]!.velocity).toBe(d.velocity);
+        expect(d.value).toBe(140);
+        expect(d.spring.target).toBe(100);
+        d.dispose();
+    });
+
+    it("released in the rubber-band zone, the release speed is the banded value's speed", () => {
+        // The pointer runs at 625 px/s, all of it past max: the value on show
+        // moves at rubberBand × that, 250/s.
+        const bounds = { min: 0, max: 100 };
+        const rubberBand = 0.4;
+        const band = (x: number): number => (x > bounds.max ? bounds.max + (x - bounds.max) * rubberBand : x);
+        const pointer = (t: number): number => 150 + 0.625 * t;
+        const release = (options: { passThrough: boolean; max: number }) => {
+            const el = makeEl();
+            const d = new Draggable({
+                axis: "x",
+                passThrough: options.passThrough,
+                bounds: { min: bounds.min, max: options.max },
+                rubberBand,
+            });
+            d.attach(el);
+            let emitted: number | undefined;
+            d.subscribe((_, velocity) => {
+                if (!d.dragging) emitted = velocity;
+            });
+            firePointer(el, "pointerdown", { clientX: pointer(0), t: 0 });
+            for (const t of MOVES.slice(1)) firePointer(el, "pointermove", { clientX: pointer(t), t });
+            firePointer(el, "pointerup", { clientX: pointer(160), t: 160 });
+            const out = { value: d.value, velocity: d.velocity, emitted };
+            d.dispose();
+            return out;
+        };
+
+        // The estimator over the default 100 ms window keeps the samples from 64 ms on.
+        const bandedSpeed = ((band(pointer(160)) - band(pointer(64))) / (160 - 64)) * 1000;
+        const pointerSpeed = ((pointer(160) - pointer(64)) / (160 - 64)) * 1000;
+        expect(bandedSpeed).toBeCloseTo(250, 9);
+        expect(pointerSpeed).toBeCloseTo(625, 9);
+
+        const held = release({ passThrough: true, max: bounds.max });
+        expect(held.value).toBe(band(pointer(160)));
+        expect(held.velocity).toBeCloseTo(bandedSpeed, 9);
+        expect(held.emitted).toBeCloseTo(bandedSpeed, 9);
+
+        // Inside the bounds nothing is banded: the release speed is the pointer's.
+        expect(release({ passThrough: true, max: 1000 }).velocity).toBeCloseTo(pointerSpeed, 9);
+        // Without passThrough the release speed is the pointer's, as before.
+        expect(release({ passThrough: false, max: bounds.max }).velocity).toBeCloseTo(pointerSpeed, 9);
+    });
+
     it("drag2D takes it per axis", () => {
         const el = makeEl();
         const h = drag2D(el, { x: { passThrough: true }, y: { passThrough: true } });

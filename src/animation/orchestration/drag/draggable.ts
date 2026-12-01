@@ -55,21 +55,18 @@ export interface DragOptions {
      */
     springOptions?: Partial<SpringProgressOptions>;
     /**
-     * Velocity-sampling window in milliseconds, per `Draggable`. The release
-     * velocity is the average pointer velocity over the last `velocityWindow`
-     * ms of moves — a short window tracks flicks, a longer one smooths jitter.
-     * Default 100ms.
+     * Velocity-sampling window in milliseconds, per `Draggable`: the release
+     * velocity averages the last `velocityWindow` ms of moves (a short window
+     * tracks flicks, a longer one smooths jitter). Default 100ms.
      */
     velocityWindow?: number;
     /**
-     * Write the pointer's value straight through while the pointer is down.
-     * Each move seats the spring AT the mapped (and, with {@link bounds},
-     * rubber-banded) pointer value at rest and emits it once, so `value` is
-     * the pointer's with no spring chasing it and no frame loop running. The
-     * spring starts only at release: from that last value, at the release
-     * velocity (the {@link velocityWindow} estimate), then snaps, bounds and
-     * flings as it would without this option. Default `false`: each move makes
-     * the pointer a live spring target the spring chases.
+     * Write the pointer's value straight through while the pointer is down:
+     * each move seats the spring at rest on the mapped value (rubber-banded
+     * past {@link bounds}) and emits it once, with no spring chasing it and no
+     * frame loop. At release it starts from that value at that value's speed
+     * ({@link velocityWindow}), snaps, bounds and flings as usual, and emits
+     * once that target is set. Default `false`: the pointer is a live target.
      */
     passThrough?: boolean;
     /**
@@ -100,7 +97,7 @@ export interface DragOptions {
 
 /** One timestamped sample in the rolling velocity window. */
 interface PointerSample {
-    /** Mapped value-domain coordinate. */
+    /** Mapped value-domain coordinate (banded under `passThrough`). */
     value: number;
     /** `event.timeStamp` in milliseconds. */
     t: number;
@@ -142,7 +139,6 @@ export class Draggable {
     private readonly axis: DragAxis;
     private readonly transform: (clientCoord: number) => number;
     private readonly velocityWindow: number;
-    /** Write the pointer straight through while down (see {@link DragOptions.passThrough}). */
     private readonly passThrough: boolean;
 
     /** Hard `[min, max]` value-domain constraint, or `undefined` (free). */
@@ -160,6 +156,7 @@ export class Draggable {
 
     private subscribers: Set<DragSubscriber> = new Set();
     private springUnsub: (() => void) | undefined;
+    private heldEmissions: [number, number][] | undefined;
 
     // Bound handlers, captured once so add/removeEventListener pair.
     private readonly onPointerDown = (e: PointerEvent): void =>
@@ -257,7 +254,8 @@ export class Draggable {
     }
 
     private emit(value: number, velocity: number): void {
-        for (const fn of this.subscribers) fn(value, velocity);
+        if (this.heldEmissions) this.heldEmissions.push([value, velocity]);
+        else for (const fn of this.subscribers) fn(value, velocity);
     }
 
     /**
@@ -289,10 +287,11 @@ export class Draggable {
         el.addEventListener("pointerup", this.onPointerUp);
         el.addEventListener("pointercancel", this.onPointerUp);
 
-        const value = this.coordOf(e);
+        const pointer = this.coordOf(e);
+        const value = this.passThrough ? this.applyBounds(pointer) : pointer;
         // Seat the spring AT the grab point with zero velocity — the drag
         // pins the value to the pointer; momentum starts at release.
-        this.spring.reset(this.passThrough ? this.applyBounds(value) : value, 0);
+        this.spring.reset(value, 0);
 
         this.samples = [{ value, t: e.timeStamp }];
     }
@@ -300,16 +299,16 @@ export class Draggable {
     private handleMove(e: PointerEvent): void {
         if (e.pointerId !== this.capturedPointerId) return;
         const value = this.coordOf(e);
-        // Track the pointer directly: set the live target. (The spring's
-        // re-seat keeps the follow continuous; a stiff spring tracks 1:1.)
-        // With `bounds` set, a coordinate past a limit is rubber-banded — the
-        // boundary plus a fraction of the excess — so an over-drag resists
-        // instead of tracking 1:1 (rubberBand 0 = hard clamp, 1 = pass-through).
-        // `passThrough` seats the spring at that value at rest instead: the
-        // value IS the pointer's, and nothing integrates until release.
-        if (this.passThrough) this.spring.reset(this.applyBounds(value), 0);
-        else this.spring.target = this.applyBounds(value);
-        this.pushSample(value, e.timeStamp);
+        // Track the pointer directly: set the live target (the spring's re-seat
+        // keeps the follow continuous; a stiff spring tracks 1:1). Past a bound
+        // the coordinate is rubber-banded — the boundary plus a fraction of the
+        // excess — so an over-drag resists (rubberBand 0 = hard clamp, 1 = off).
+        // `passThrough` seats the spring there at rest and samples that value:
+        // the value IS the pointer's, and nothing integrates until release.
+        const banded = this.applyBounds(value);
+        if (this.passThrough) this.spring.reset(banded, 0);
+        else this.spring.target = banded;
+        this.pushSample(this.passThrough ? banded : value, e.timeStamp);
     }
 
     /**
@@ -337,15 +336,24 @@ export class Draggable {
         const el = this.element;
 
         const pointer = this.coordOf(e);
-        this.pushSample(pointer, e.timeStamp);
-        const releaseVelocity = this.estimateVelocity();
-        // The spring leaves from the pointer — under `passThrough`, from the
-        // value the drag was showing (the rubber-banded pointer), so the
-        // release is position-continuous with the held drag.
+        // Release from the pointer; under `passThrough`, from the value on show.
         const value = this.passThrough ? this.applyBounds(pointer) : pointer;
+        this.pushSample(value, e.timeStamp);
+        const releaseVelocity = this.estimateVelocity();
 
         if (el) this.endGesture(el);
+        if (!this.passThrough) return this.seatRelease(value, releaseVelocity);
+        // `reset(x, v)` emits before the target is set: hold it till then.
+        const held: [number, number][] = (this.heldEmissions = []);
+        try {
+            this.seatRelease(value, releaseVelocity);
+        } finally {
+            this.heldEmissions = undefined;
+            for (const [x, v] of held) this.emit(x, v);
+        }
+    }
 
+    private seatRelease(value: number, releaseVelocity: number): void {
         if (this.snap) {
             // S2 — snap-to-target: project the natural frictional resting point
             // the fling would coast to (`decayRest`, the closed-form glide), pick
@@ -450,7 +458,7 @@ export class Draggable {
     }
 
     /**
-     * Release velocity = average pointer velocity over the sample window,
+     * Release velocity = average sampled velocity over the sample window,
      * in units PER SECOND (the spring's clock). Estimated as `Δvalue / Δt`
      * across the oldest and newest retained samples — robust to a single
      * jittery last frame, unlike a two-point last-pair difference. Returns

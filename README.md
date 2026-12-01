@@ -702,15 +702,17 @@ const play = (kf: SpringKeyframes) =>
     );
 
 let kf = springKeyframes({ ...spring, initial: 0, initialVelocity: 900, target: 240 });
-let started = performance.now();
-play(kf);
+let animation = play(kf);
 
-// Later, a new target while it glides:
-const here = kf.at((performance.now() - started) / 1000);
+// Later, a new target while it glides. Read the time off the animation: it
+// starts a frame or more after animate() is called, so a clock started at the
+// call runs ahead of what is on screen.
+const here = kf.at((animation.currentTime as number) / 1000);
 kf = springKeyframes({ ...spring, initial: here.value, initialVelocity: here.velocity, target: 80 });
-started = performance.now();
-play(kf);
+animation = play(kf);
 ```
+
+At the seam the element is on a straight chord between keyframes, which can sit up to `tolerance` off `at(t)`, so the handover can step by as much as `tolerance`.
 
 Options: everything `SpringProgress` takes, with its defaults (`response` 0.5, `dampingFraction` 0.86, `initial` 0, `initialVelocity` 0, `settleThreshold` / `velocitySettleThreshold` `1e-3`, absolute, in value units; `velocitySettleThreshold: Infinity` is a position band alone, which is usually what a played span wants), except `respectReducedMotion` (the sampler is pure; apply reduced motion as you would for `settleTime`), plus `target` and `tolerance` (required; value units, finite and > 0). The span is the last exit from the rest envelope, as `settleTime` counts it, with the position band narrowed to `tolerance / 2` when that is tighter, so the pinned last keyframe is within the tolerance too. `at(t)` takes seconds since the start: before it, the start; from `duration` on, `(target, 0)`. Throws `RangeError` on a non-finite input, a `response`, `tolerance` or `settleThreshold` that is not > 0, a negative `dampingFraction`, a spring that never settles (undamped, or damped past floating-point range), or a tolerance so tight it would need more than 10 000 keyframes.
 
@@ -813,13 +815,13 @@ draggable.detach(); // remove listeners; `.dispose()` tears down spring and all
 
 Options: `axis` (`"x"` | `"y"`, default `"x"`), `transform` (map a client px coordinate → your value domain), `spring` (bring your own `SpringProgress`) or `springOptions`, `velocityWindow` (ms, default 100, per `Draggable`), `passThrough` (default `false`; below), `bounds`, `rubberBand`, `snap`. Reads: `.value`, `.velocity`, `.dragging`, `.settled`, and `.spring` (the physics core). `drag(element, options)` is the one-call form of `new Draggable(options)` + `.attach(element)`.
 
-**Pass-through.** With `passThrough: true` the pointer's value is written straight through while the pointer is down: each move seats the spring at the pointer's value (rubber-banded past `bounds`) at rest and emits it once, so `.value` is the pointer's with no spring chasing it and no frame loop running. The spring starts only at release, from that value at the release speed (the `velocityWindow` estimate), then snaps, bounds and flings as it does without the option. Read `.value` and `.velocity` at release to play the rest as keyframes with [`springKeyframes`](#springkeyframes).
+**Pass-through.** With `passThrough: true` the pointer's value is written straight through while the pointer is down: each move seats the spring at the pointer's value (rubber-banded past `bounds`) at rest and emits it once, so `.value` is the pointer's with no spring chasing it and no frame loop running. The spring starts only at release, from that value at its release speed (the `velocityWindow` estimate of the value on show, so past `bounds` the rubber-banded speed), then snaps, bounds and flings as it does without the option. The release emission comes once the snap or bounds target is set: read `.value`, `.velocity` and `.spring.target` there to play the rest as keyframes with [`springKeyframes`](#springkeyframes).
 
 ```ts run
 const held = drag(element, { passThrough: true, velocityWindow: 80 });
 held.subscribe((value, velocity) => {
     if (held.dragging) element.style.transform = `translateX(${value}px)`; // the pointer, exactly
-    // else: the release — springKeyframes({ initial: value, initialVelocity: velocity, … })
+    // else: the release — springKeyframes({ initial: value, initialVelocity: velocity, target: held.spring.target, … })
 });
 held.dragging; // => false
 held.dispose();
