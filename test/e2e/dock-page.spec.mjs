@@ -147,9 +147,22 @@ const PAINTED = () => {
             if (!html().matches(":active-view-transition") || !anims.length) return requestAnimationFrame(look);
             const at = anims.map((a) => a.currentTime);
             const end = Math.max(...anims.map((a) => a.effect.getComputedTiming().endTime));
+            // The quarter points are read on the swap's own clock, the one its
+            // fades and the fold's trade run on (`--kf-swap-clock`, 0.21 s:
+            // the lateral clock's length on glass 11.1.1), the end at the last
+            // animation's end. From glass 11.1.2 the docks' glides ride the
+            // dock spring on its own clock to within 0.1 % of rest (0.43 s):
+            // the same path (half at 76 ms, 0.9 at 158 ms), with a settle tail
+            // inside 2 px of the rest after it. Where the property is not set
+            // (a build before it), the swap's clock is the run's end, as before.
+            const probe = document.createElement("i");
+            probe.style.transitionDuration = "var(--kf-swap-clock, 0s)";
+            document.body.append(probe);
+            const clock = parseFloat(getComputedStyle(probe).transitionDuration) * 1000 || end;
+            probe.remove();
             anims.forEach((a) => a.pause());
             const points = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-                anims.forEach((a) => (a.currentTime = f * end));
+                anims.forEach((a) => (a.currentTime = f === 1 ? end : f * clock));
                 return { f, ...window.__painted() };
             });
             anims.forEach((a, i) => {
