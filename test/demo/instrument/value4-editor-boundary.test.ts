@@ -5,10 +5,8 @@ import {
 } from "../../../demo/utils/keyframeSelector";
 import { serializeSelector } from "../../../src/animation";
 import { parseAnimationCSS } from "../../../demo/components/instrument/keyframes/utils/parseAnimationCSS";
-import {
-    buildAnimationFromTimeline,
-    importCSSToTimeline,
-} from "../../../demo/components/instrument/timeline/utils/timelineEngine";
+import { loadAnimationEngine } from "../../../src/animation";
+import { stopsOf } from "../../../demo/components/instrument/timeline/composables/useChannelTimeline";
 import {
     timingFunctionKind,
     timingFunctionState,
@@ -40,34 +38,30 @@ describe("Value4 editor boundary", () => {
         expect([...parsed.keyframes.keys()]).toEqual(["0%", "100%"]);
     });
 
-    it("preserves named selectors through timeline import and rebuild", async () => {
-        const keyframes = await importCSSToTimeline(`
+    it("keeps named selectors through the compile; the timeline places only the stops it can time", async () => {
+        // The timeline reads the channel's own compiled frames (FIFTY-FOURTH C):
+        // a named selector is kept structurally by the compile, and a stop with
+        // no percent of its own is not drawn on a time track.
+        const { CSSKeyframesAnimation } = await loadAnimationEngine();
+        const animation = new CSSKeyframesAnimation({ duration: 1_000 } as never).fromString(`
             @keyframes reveal {
                 entry 50% { opacity: 0; }
                 exit 100% { opacity: 1; }
+                50% { opacity: 0.5; }
             }
         `);
-
-        expect(keyframes.map((keyframe) => keyframe.selector)).toEqual([
-            { kind: "named", name: "entry", offset: 0.5 },
-            { kind: "named", name: "exit", offset: 1 },
-        ]);
-        expect(keyframes.map((keyframe) => keyframe.percent)).toEqual([
-            12.5, 100,
-        ]);
-
-        const animation = await buildAnimationFromTimeline(
-            {
-                keyframes,
-                captureProperties: [],
-                animationName: "reveal",
-            },
-            { duration: 1_000 },
-            [],
-        );
         expect(animation.templateFrames.map((frame) => frame.start)).toEqual(
-            keyframes.map((keyframe) => keyframe.selector),
+            expect.arrayContaining([
+                { kind: "named", name: "entry", offset: 0.5 },
+                { kind: "named", name: "exit", offset: 1 },
+                { kind: "percent", value: 0.5 },
+            ]),
         );
+        expect(stopsOf(animation).map((stop) => stop.selector)).toEqual(["50%"]);
+        expect(
+            selectorPercent(requireKeyframeSelector("entry 50%")),
+            "the selector helpers still resolve a named phase",
+        ).toBe(12.5);
     });
 
     it("classifies complete timing functions through Value and exposes invalid input", () => {

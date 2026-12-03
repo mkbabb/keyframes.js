@@ -630,7 +630,7 @@ spring.css === springLinearStops({ response: 0.5, dampingFraction: 0.45 }); // =
 
 Options (both): `response`, `dampingFraction`, `sampleCount` (default 24 stops / 64 samples), `settleThreshold` (default `1e-3`), `maxDuration` (default `4 × response` — raise it for very underdamped springs, ζ < 0.3; or `"settle"` to span exactly `settleTime` of the same options, so the pinned end stop jumps by at most `settleThreshold`; it throws a `RangeError` when that is `Infinity` or 0), `initialVelocity` (default 0; see below).
 
-**Seeded curves.** `initialVelocity` starts the curve already moving, in travel/s on the spring's clock (travel is the leg's distance, so the curve still runs 0 → 1; `< 0` is still heading away). A reversed glide picks up the running speed and bends round instead of turning a corner: `.fn` and `.css` add finer knots inside their first interval (down to 1/4096 of it), so the first segment leaves at the seed's speed to within 2 % at the default sample counts. Time on the curve is `u = t / T` (`T` the resolved `maxDuration`), so for a motion moving at `v` units/s that now has `D = to − current` to go and plays over `P` seconds, pass `initialVelocity = (v / D) · (P / T)` (just `v / D` when `P = T`). Prefer `maxDuration: "settle"`, so `T` includes the seed, and read `T` back as `settleTime(options)` with the same options to set the duration. If `D` is about 0, there is no curve to seed: hand the motion to a live `SpringProgress` (`reset(x, v)`, then `target`).
+**Seeded curves.** `initialVelocity` starts the curve already moving, in travel/s on the spring's clock (travel is the leg's distance, so the curve still runs 0 → 1; `< 0` is still heading away). A reversed glide picks up the running speed and bends round instead of turning a corner: `.fn` and `.css` add finer knots inside their first interval (down to 1/4096 of it), so the first segment leaves at the seed's speed to within 2 % at the default sample counts. Time on the curve is `u = t / T` (`T` the resolved `maxDuration`), so for a motion moving at `v` units/s that now has `D = to − current` to go and plays over `P` seconds, pass `initialVelocity = (v / D) · (P / T)` (just `v / D` when `P = T`). Prefer `maxDuration: "settle"`, so `T` includes the seed, and read `T` back as `settleTime(options)` with the same options to set the duration. If `D` is about 0, there is no curve to seed: hand the motion to a live `SpringProgress` (`reset(x, v)`, then `target`), or sample it with [`springKeyframes`](#springkeyframes), which takes absolute positions.
 
 ```ts run
 const seeded = springTimingFunction({
@@ -660,6 +660,61 @@ Number.isFinite(settleTime({ response: 0.5, dampingFraction: 0 })); // => false
 ```
 
 Options: `response`, `dampingFraction`, `initialVelocity` (travel/s, default 0), `settleThreshold` / `velocitySettleThreshold` (default `1e-3`, the same envelope as `SpringProgress`; `Infinity` drops the velocity check). Throws `RangeError` on a non-positive or non-finite `response` or `settleThreshold`, a non-positive `velocitySettleThreshold`, a negative or non-finite `dampingFraction`, or a non-finite velocity. It returns `Infinity` when the spring never settles: undamped (ζ = 0), or damped so hard (ζ ≳ 1e8) that the solver's slow root rounds to 0. It finds an exit however brief, down to `response / 2^32` s. The system is linear, so a live spring over distance `D` with absolute thresholds `ε` / `εv` and velocity `v` settles at `settleTime({ …, initialVelocity: v / D, settleThreshold: ε / D, velocitySettleThreshold: εv / D })`. Reduced motion is not an input: under `respectReducedMotion: true` the spring snaps (duration 0); under a numeric intensity `s` it travels only `s · D`, so with absolute thresholds it settles sooner, at the same formula with `s · D` for `D`.
+
+### `springKeyframes`
+
+A spring as keyframes, for a player that runs them itself: give it the spring (`response`, `dampingFraction`), where it starts (`initial`, moving at `initialVelocity` units/s), its `target` and a `tolerance`, and it returns keyframe `offsets` and `values`, the `duration` they span (the spring's settle time, in seconds), and `at(t)`, the spring's position and velocity at any time. Hand them to `element.animate()` and the browser plays the spring, overshoot and all, with no script per frame and no `linear()` easing to depend on.
+
+The keyframes are placed adaptively, not at even steps: each segment is the longest straight line that stays within `tolerance` of the true curve, so a near-linear stretch takes few keyframes and a bend takes many, and a looser tolerance takes fewer. The bound holds between keyframes too, not just at them. The first value is `initial` and the last is exactly `target`. Positions are absolute (px, degrees, a 0–1 progress), so a spring released on its own rest (`initial === target`, `initialVelocity ≠ 0`) samples like any other.
+
+```ts run
+const spring = {
+    response: 0.4,
+    dampingFraction: 0.8,
+    tolerance: 0.25, // px
+    settleThreshold: 0.1, // px: done once within a tenth of a pixel for good
+    velocitySettleThreshold: Infinity, // a position band alone
+};
+const kf = springKeyframes({ ...spring, initial: 0, initialVelocity: 900, target: 240 });
+kf.offsets[0]; // => 0
+kf.offsets[kf.offsets.length - 1]; // => 1
+kf.values[0]; // => 0
+kf.values[kf.values.length - 1]; // => 240
+kf.offsets.length < 40; // => true
+kf.at(0); // => { value: 0, velocity: 900 }
+kf.at(kf.duration); // => { value: 240, velocity: 0 }
+
+// Retarget mid-glide: start the next spring from where the body is, at the
+// speed it has, so position and velocity carry across the seam.
+const now = kf.at(0.12);
+const next = springKeyframes({ ...spring, initial: now.value, initialVelocity: now.velocity, target: 80 });
+next.values[0] === now.value; // => true
+next.at(0).velocity === now.velocity; // => true
+```
+
+Playing them, and retargeting a running one:
+
+```ts
+const play = (kf: SpringKeyframes) =>
+    element.animate(
+        kf.offsets.map((offset, i) => ({ offset, transform: `translateX(${kf.values[i]}px)` })),
+        { duration: kf.duration * 1000, fill: "forwards" }, // linear between keyframes
+    );
+
+let kf = springKeyframes({ ...spring, initial: 0, initialVelocity: 900, target: 240 });
+let animation = play(kf);
+
+// Later, a new target while it glides. Read the time off the animation: it
+// starts a frame or more after animate() is called, so a clock started at the
+// call runs ahead of what is on screen.
+const here = kf.at((animation.currentTime as number) / 1000);
+kf = springKeyframes({ ...spring, initial: here.value, initialVelocity: here.velocity, target: 80 });
+animation = play(kf);
+```
+
+At the seam the element is on a straight chord between keyframes, which can sit up to `tolerance` off `at(t)`, so the handover can step by as much as `tolerance`.
+
+Options: everything `SpringProgress` takes, with its defaults (`response` 0.5, `dampingFraction` 0.86, `initial` 0, `initialVelocity` 0, `settleThreshold` / `velocitySettleThreshold` `1e-3`, absolute, in value units; `velocitySettleThreshold: Infinity` is a position band alone, which is usually what a played span wants), except `respectReducedMotion` (the sampler is pure; apply reduced motion as you would for `settleTime`), plus `target` and `tolerance` (required; value units, finite and > 0). The span is the last exit from the rest envelope, as `settleTime` counts it, with the position band narrowed to `tolerance / 2` when that is tighter, so the pinned last keyframe is within the tolerance too. `at(t)` takes seconds since the start: before it, the start; from `duration` on, `(target, 0)`. Throws `RangeError` on a non-finite input, a `response`, `tolerance` or `settleThreshold` that is not > 0, a negative `dampingFraction`, a spring that never settles (undamped, or damped past floating-point range), or a tolerance so tight it would need more than 10 000 keyframes.
 
 ### `RAFPlayback`
 
@@ -758,7 +813,19 @@ unsubscribe();
 draggable.detach(); // remove listeners; `.dispose()` tears down spring and all
 ```
 
-Options: `axis` (`"x"` | `"y"`, default `"x"`), `transform` (map a client px coordinate → your value domain), `spring` (bring your own `SpringProgress`) or `springOptions`, `velocityWindow` (ms, default 100). Reads: `.value`, `.velocity`, `.dragging`, `.settled`, and `.spring` (the physics core). `drag(element, options)` is the one-call form of `new Draggable(options)` + `.attach(element)`.
+Options: `axis` (`"x"` | `"y"`, default `"x"`), `transform` (map a client px coordinate → your value domain), `spring` (bring your own `SpringProgress`) or `springOptions`, `velocityWindow` (ms, default 100, per `Draggable`), `passThrough` (default `false`; below), `bounds`, `rubberBand`, `snap`. Reads: `.value`, `.velocity`, `.dragging`, `.settled`, and `.spring` (the physics core). `drag(element, options)` is the one-call form of `new Draggable(options)` + `.attach(element)`.
+
+**Pass-through.** With `passThrough: true` the pointer's value is written straight through while the pointer is down: each move seats the spring at the pointer's value (rubber-banded past `bounds`) at rest and emits it once, so `.value` is the pointer's with no spring chasing it and no frame loop running. The spring starts only at release, from that value at its release speed (the `velocityWindow` estimate of the value on show, so past `bounds` the rubber-banded speed), then snaps, bounds and flings as it does without the option. The release emission comes once the snap or bounds target is set: read `.value`, `.velocity` and `.spring.target` there to play the rest as keyframes with [`springKeyframes`](#springkeyframes).
+
+```ts run
+const held = drag(element, { passThrough: true, velocityWindow: 80 });
+held.subscribe((value, velocity) => {
+    if (held.dragging) element.style.transform = `translateX(${value}px)`; // the pointer, exactly
+    // else: the release — springKeyframes({ initial: value, initialVelocity: velocity, target: held.spring.target, … })
+});
+held.dragging; // => false
+held.dispose();
+```
 
 ### `decay` / `decayRest`
 

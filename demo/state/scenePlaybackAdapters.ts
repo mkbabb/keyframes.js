@@ -75,10 +75,15 @@ export function walkGroupClock(
     let walked = 0;
     let last: number | null = null;
     let cancelled = false;
+    // The clock as the walk last seated it. A seek made while it runs (a press
+    // on a timeline, a tap on a keyframe just after Pause) owns the clock: the
+    // walk yields where that seek put it, never seats its own time over it.
+    let seated = from;
     let frame = requestAnimationFrame(function step(now: number) {
         frame = 0;
         if (cancelled) return;
         if (!keepGoing() || !group.started || !group.paused) return shape === "rise" ? done() : undefined;
+        if (Math.abs(groupClock(group) - seated) > 1e-6) return shape === "rise" ? done() : undefined;
         walked += last === null ? Math.min(ONE_FRAME_MS, Math.max(0, now - (start ?? now))) : Math.min(maxStep, now - last);
         last = now;
         const u = Math.min(1, walked / ms);
@@ -87,6 +92,7 @@ export function walkGroupClock(
         // stood still (the last ramp frame sits within a frame of it).
         const past = shape === "rise" ? Math.max(0, walked - ms) : 0;
         group.seek(from + covered(u) + past).render();
+        seated = groupClock(group);
         if (u < 1) {
             frame = requestAnimationFrame(step);
             return;

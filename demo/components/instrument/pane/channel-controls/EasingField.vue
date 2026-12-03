@@ -64,10 +64,38 @@
                     <ChevronDown class="icon-sm shrink-0 opacity-60" aria-hidden="true" />
                 </button>
             </PopoverTrigger>
+            <!-- FIFTY-FIFTH (owner, 23 Nov: "this should be wider and
+                 searchable, too. On desktop and mobile.") — the picker is
+                 42rem at the desk (four tiles across; it drew 352 px and two
+                 small ones), the screen less its gutters on a phone, and
+                 searchable (EasingCatalogue). glass's overlay plate caps its
+                 width at 22rem through `--overlay-inline-cap`; the picker sets
+                 that token, still bounded by the room beside the trigger. On a
+                 touch screen the opening focus does not land in the search
+                 field, so the keyboard does not rise over the curves; a tap in
+                 the field asks for it. Its height is bounded by the room above
+                 or below the trigger too: on a landscape phone (844x390) 60dvh
+                 stood 46 px past the screen's top, its search field and filter
+                 out of reach. There (the short layout, where the controls are
+                 a sheet at the screen's right) the room above or below the
+                 trigger is under half the screen, which showed the field and a
+                 sliver of the first row; so the picker opens beside the sheet,
+                 over the stage, and takes the screen's height. It hangs from
+                 the screen's top there (`sheetTop`), so its head row stays
+                 where the finger left it when a family pick changes the rows
+                 under it, and only its foot moves. -->
             <PopoverContent
+                :side="besideSheet ? 'left' : 'bottom'"
                 align="start"
+                v-bind="sheetTop ?? {}"
                 aria-label="Easing curves"
-                class="flex w-[min(26rem,calc(100vw-2rem))] max-h-[var(--easing-dropdown-max-h)] flex-col"
+                class="flex w-[min(42rem,calc(100vw-2rem))] [--overlay-inline-cap:min(42rem,var(--reka-popper-available-width,100vw))] flex-col"
+                :class="
+                    besideSheet
+                        ? 'max-h-[min(calc(100dvh-2rem),var(--reka-popover-content-available-height,100dvh))]'
+                        : 'max-h-[min(var(--easing-dropdown-max-h),var(--reka-popover-content-available-height,100dvh))]'
+                "
+                @open-auto-focus="onOpenFocus"
             >
                 <EasingCatalogue
                     class="min-h-0 flex-1"
@@ -122,10 +150,10 @@ import { NumericAnimation } from "@mkbabb/keyframes.js";
 import { easeInOutCubic } from "@mkbabb/value.js/easing";
 import { Separator } from "@mkbabb/glass-ui";
 import { Label } from "@mkbabb/glass-ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@mkbabb/glass-ui/popover";
+import { Popover, PopoverContent, PopoverTrigger, type PopoverVirtualElement } from "@mkbabb/glass-ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 import { ChevronDown, Pencil } from "@lucide/vue";
-import { onScopeDispose, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onScopeDispose, ref, useId, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import EasingCatalogue from "@components/EasingCatalogue/EasingCatalogue.vue";
 import { EASING_GROUPS } from "@utils/reference-data/easingGroups";
@@ -155,6 +183,42 @@ const valueId = useId();
 const CURVE_PLACEHOLDER = "Pick a curve";
 
 const triggerEl = useTemplateRef<HTMLButtonElement>("triggerEl");
+
+/** FIFTY-FIFTH — on a touch screen the picker opens on the chosen curve, not
+ *  in the search field (focusing a field raises the keyboard over the list). */
+const coarse = useMediaQuery("(pointer: coarse)");
+/** The short layout (ControlsPaneWrapper's own query): the controls are a
+ *  sheet at the screen's right, and the picker opens beside it. */
+const besideSheet = useMediaQuery("(max-width: 1023px) and (max-height: 500px)");
+/** There the picker hangs from the screen's top, 1rem in (glass's own
+ *  collision inset), beside the trigger's column. Centred on its trigger, the
+ *  plate grew and shrank about its middle on a family pick, so its search
+ *  field and family filter slid by half the change (88 px picking Custom at
+ *  844x390), the filter away from the finger that had just used it. Pinned,
+ *  the head row stays and only the foot moves, as at the desk. */
+const sheetTop = computed((): { reference: PopoverVirtualElement } | null => {
+    const trigger = triggerEl.value;
+    if (!besideSheet.value || !trigger) return null;
+    return {
+        reference: {
+            getBoundingClientRect: () => {
+                const r = trigger.getBoundingClientRect();
+                const inset = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+                return new DOMRect(r.left, inset, r.width, 0);
+            },
+            contextElement: trigger,
+        },
+    };
+});
+const onOpenFocus = (e: Event) => {
+    if (!coarse.value) return;
+    e.preventDefault();
+    const content = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+    const tile =
+        content?.querySelector<HTMLElement>('.specimen-tile[data-state="on"]') ??
+        content?.querySelector<HTMLElement>(".specimen-tile");
+    (tile ?? content)?.focus({ preventScroll: true });
+};
 
 // ── owner-1112 (item 1b) — THE TRIGGER'S GLYPH MORPHS TO THE CHOSEN CURVE ──
 // Every glyph is the same sampled polyline (`generateCurveSVGPath`: n + 1

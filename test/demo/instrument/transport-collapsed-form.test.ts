@@ -99,7 +99,6 @@ afterAll(() => {
 const stored = {
     selectedControl: "controls",
     selectedAnimation: "alpha",
-    isTimelineExpanded: false,
     isControlsPanelOpen: true,
     keyframeControls: {
         selectedKeyframesControl: "keyframes",

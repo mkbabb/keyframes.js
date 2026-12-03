@@ -25,7 +25,6 @@ beforeAll(async () => {
 const stored = (selectedControl: string): StoredAnimationGroupControlOptions => ({
     selectedControl,
     selectedAnimation: "fade",
-    isTimelineExpanded: false,
     isControlsPanelOpen: true,
 });
 

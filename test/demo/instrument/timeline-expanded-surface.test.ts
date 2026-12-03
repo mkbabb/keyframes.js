@@ -16,90 +16,74 @@
  * stage (the last place the timeline drew a Card, stacked on the controls
  * sheet over the cube) is deleted with the `sheet` prop, so the timeline has
  * one place at every width and never draws a card of its own.
+ *
+ * FIFTY-FOURTH C — the fold is gone with the redesign (one track height): the
+ * timeline still draws no card of its own, and its verbs still go to the pane
+ * ribbon.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, markRaw } from "vue";
 import { mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
-import KeyframeTimeline from "../../../demo/components/instrument/timeline/KeyframeTimeline.vue";
+
+const { warmKfEngine, kfEngine } = await import("@kf-engine");
+await warmKfEngine();
+const KeyframeTimeline = (await import("../../../demo/components/instrument/timeline/KeyframeTimeline.vue")).default;
 
 afterEach(() => {
     document.body.innerHTML = "";
 });
 
-const mountTimeline = (expanded: boolean) =>
-    mount(
-        defineComponent(() => () =>
-            h(TooltipProvider, null, () =>
-                h(KeyframeTimeline, { targets: [document.createElement("div")], expanded }),
-            ),
+const mountTimeline = () => {
+    const target = document.createElement("div");
+    document.body.appendChild(target);
+    const animation = markRaw(
+        new (kfEngine().CSSKeyframesAnimation)({ duration: 1000 } as never, target).fromString(
+            "@keyframes surface { from { opacity: 0; } to { opacity: 1; } }",
         ),
-        { attachTo: document.body, global: { stubs: { CSSPasteDialog: true } } },
     );
+    return mount(
+        defineComponent(() => () => h(TooltipProvider, null, () => h(KeyframeTimeline, { animation }))),
+        { attachTo: document.body },
+    );
+};
 
-describe("UIA-KF-085 → KF-C6-01 — the timeline draws no card of its own, folded or unfolded", () => {
-    // X-DS pass 1, C1 (KF-C1-07) — in the pane the timeline draws no card of
-    // its own: the pane host draws the one frame, so a second stamp would be a
-    // card in a card. Its content keeps its own inset.
-    it("folded (in the pane): no card of its own, the content keeps its inset", () => {
-        const w = mountTimeline(false);
+describe("UIA-KF-085 → KF-C6-01 — the timeline draws no card of its own", () => {
+    it("in the pane: no card of its own, the content keeps its inset", () => {
+        const w = mountTimeline();
         expect(w.find(".card").exists()).toBe(false);
-        // X-DS pass 9 (KF-C9-07): the inline inset is the pane's one token.
-        // X-DS pass 11 (KF-C11-04): the block start is the pane header line's.
-        // X-DS r6 pass 9 (KF-C9-05): both are now the pane header's own — the
-        // timeline wears glass's ConfiguratorLayer (the facets' header), which
-        // insets its trigger and body by `--configurator-pad-inline`; the body
-        // keeps the pb-4 foot.
+        expect(w.find(".cartoon-surface").exists()).toBe(false);
         const layer = w.get("[data-slot=configurator-layer]");
         expect(layer.get(".configurator-section-label").text()).toBe("Timeline");
         expect(layer.get(".configurator-layer-body").classes()).toContain("pb-4");
         w.unmount();
     });
 
-    // KF-C5-01 · KF-C6-01 — unfolded: a taller track in the pane's one frame
-    // (the rail's, or the 390 sheet's), never a second card over the pane.
-    it("unfolded: no card of its own, no cartoon stamp, the same inset", () => {
-        const w = mountTimeline(true);
-        expect(w.find(".card").exists()).toBe(false);
-        expect(w.find(".cartoon-surface").exists()).toBe(false);
-        const layer = w.get("[data-slot=configurator-layer]");
-        expect(layer.get(".configurator-layer-body").classes()).toContain("pb-4");
-        w.unmount();
-    });
-
-    it("the `sheet` prop is retired with the expanded cell", () => {
-        expect(Object.keys((KeyframeTimeline as { props?: object }).props ?? {})).not.toContain("sheet");
+    it("the `sheet` prop is retired with the expanded cell, and `expanded` with the fold", () => {
+        const props = Object.keys((KeyframeTimeline as { props?: object }).props ?? {});
+        expect(props).not.toContain("sheet");
+        expect(props).not.toContain("expanded");
     });
 });
 
-// X-DS pass 2 (KF-C2-04) — the timeline's verbs travel with it. Docked in the
-// pane they are teleported to the frame's ribbon (one row under the pane's
-// hairline), folded or unfolded, at every width (KF-C6-01) — never left
-// behind in the rail as a titleless card of four buttons.
 describe("KF-C2-04 — the timeline's verbs go where the timeline goes", () => {
-    const withRibbon = (expanded: boolean) => {
+    const verbsIn = (root: Element) => root.querySelectorAll("[data-timeline-verb]").length;
+
+    it("in the pane: the verbs are in the pane ribbon, not in the timeline body", async () => {
         const ribbon = document.createElement("div");
         ribbon.id = "timeline-ribbon-target";
         document.body.appendChild(ribbon);
-        const w = mountTimeline(expanded);
-        return { w, ribbon };
-    };
-    const snapshotIn = (root: Element) =>
-        [...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Snapshot");
-
-    it("docked: the verbs are in the pane ribbon, not in the timeline body", async () => {
-        const { w, ribbon } = withRibbon(false);
+        const w = mountTimeline();
         await w.vm.$nextTick();
-        expect(snapshotIn(ribbon)).toBe(true);
-        expect(snapshotIn(w.element as Element)).toBe(false);
+        expect(verbsIn(ribbon)).toBe(3);
+        expect(verbsIn(w.element as Element)).toBe(0);
         w.unmount();
     });
 
-    it("unfolded: the verbs stay in the pane ribbon", async () => {
-        const { w, ribbon } = withRibbon(true);
+    it("with no ribbon in the document: the verbs stay with the timeline", async () => {
+        const w = mountTimeline();
         await w.vm.$nextTick();
-        expect(snapshotIn(ribbon)).toBe(true);
-        expect(snapshotIn(w.element as Element)).toBe(false);
+        expect(verbsIn(w.element as Element)).toBe(3);
         w.unmount();
     });
 });

@@ -38,7 +38,6 @@ async function mountRail() {
         selectedAnimation: "a",
         selectedControl: "controls",
         isControlsPanelOpen: true,
-        isTimelineExpanded: false,
     });
     const group = {
         animations: { a: { animation: { id: "a" }, layer: undefined } },

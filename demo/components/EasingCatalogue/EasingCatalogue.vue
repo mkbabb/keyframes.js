@@ -39,15 +39,38 @@
         <!-- K6 (value.js §0hz.canon, C-42) — glass's default tabs (the loupe
              pill); where the ten families do not fit one row, glass's own
              responsive Select stands in. -->
-        <SegmentedTabs
-            semantics="toggle"
-            class="catalogue-filter"
-            :options="familyOptions"
-            :model-value="familyPick"
-            :responsive="filterResponsive"
-            aria-label="Filter curves by family"
-            @update:model-value="onFamilyChange"
-        />
+        <!-- FIFTY-FIFTH (owner, 23 Nov: "this should be wider and searchable,
+             too. On desktop and mobile.") — the dropdown picker finds a curve
+             by typing: a part of its name or its family ("bounce", "in-out",
+             "Back"). glass's search field, named by its placeholder and its
+             accessible name; Enter picks the first curve shown. The stage
+             gallery keeps its filter alone: its curves are the page. -->
+        <div class="catalogue-head" :data-searchable="searchable ? '' : undefined">
+            <div v-if="searchable" class="catalogue-search">
+                <Search class="catalogue-search-glyph" aria-hidden="true" />
+                <Input
+                    v-model="queryPick"
+                    type="search"
+                    size="sm"
+                    class="catalogue-search-field"
+                    placeholder="Search curves"
+                    aria-label="Search curves"
+                    autocomplete="off"
+                    enterkeyhint="done"
+                    data-catalogue-search
+                    @keydown.enter.prevent="pickFirstMatch"
+                />
+            </div>
+            <SegmentedTabs
+                semantics="toggle"
+                class="catalogue-filter"
+                :options="familyOptions"
+                :model-value="familyPick"
+                :responsive="filterResponsive"
+                aria-label="Filter curves by family"
+                @update:model-value="onFamilyChange"
+            />
+        </div>
 
         <!-- The divider between the filter and the grid: the underline
              strip's own paper hairline when the strip shows (a second rule
@@ -66,13 +89,20 @@
                 :model-value="modelValue ?? ''"
                 @update:model-value="onTileSelect"
             >
+                <p
+                    v-if="visibleGroups.length === 0"
+                    class="catalogue-empty text-small text-muted-foreground"
+                    role="status"
+                >
+                    No curve matches “{{ query.trim() }}”
+                </p>
                 <section
                     v-for="group in visibleGroups"
                     :key="group.family"
                     class="catalogue-section"
                 >
                     <h3
-                        v-if="family === ALL"
+                        v-if="family === ALL || query.trim()"
                         class="catalogue-family text-subheading"
                     >
                         {{ group.family }}
@@ -182,6 +212,8 @@ import { Separator } from "@mkbabb/glass-ui/separator";
 import { FadingScroll } from "@mkbabb/glass-ui/fading-scroll";
 import { SegmentedTabs, type SegmentedTabOption } from "@mkbabb/glass-ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@mkbabb/glass-ui/toggle-group";
+import { Input } from "@mkbabb/glass-ui/input";
+import { Search } from "@lucide/vue";
 import { NumericAnimation, type TimingFunction } from "@mkbabb/keyframes.js";
 import { easeOutCubic } from "@mkbabb/value.js/easing";
 
@@ -286,6 +318,11 @@ watch([filterIsStrip, familyOptions], measureStrip, { flush: "post" });
  *  popover is content-sized under its max-height, so a capped drawer shortens
  *  the menu rather than leaving a band under the fold. */
 const drawerEl = useTemplateRef<{ $el: HTMLElement }>("drawerEl");
+/** FIFTY-FIFTH — the menu's box hold through a swap (`hold`): the height it
+ *  had, and the fold and end room the last landing wrote. */
+let held: { height: number; max: string; room: string } | null = null;
+/** The ease from a held height to the landed one (`release`). */
+let sizeEase: Animation | null = null;
 /** The drawer's rows in its own CONTENT box (scroll- and transform-free): a
  *  popover measured mid-reveal is scaled, and its client rects with it
  *  (r6 pass 6, KF-C6-05: the menu's fold was landed 15 px short that way). */
@@ -331,6 +368,10 @@ const rowsOf = (drawer: HTMLElement, selector: string) => {
 const landDrawer = () => {
     const drawer = drawerEl.value?.$el;
     if (!(drawer instanceof HTMLElement)) return;
+    // FIFTY-FIFTH — a held or easing menu box is landed when its swap ends
+    // (`release`), never under the hold or mid-ease, where its height is not
+    // the rows' own.
+    if (held || sizeEase) return;
     drawer.style.maxBlockSize = "";
     const fold = drawer.clientHeight;
     if (fold === 0 || drawer.scrollHeight - fold <= 1) return;
@@ -487,16 +528,20 @@ const landTop = () => {
 // rendered): a tile a pick or a focus scroll brings on screen renders at its
 // real size a few frames later, and the rows move with it. The top lands once
 // the drawer's content height has held for two frames (at most half a second).
+// The rows' own height is read with it: a drawer held taller than its rows
+// (a short family under the menu's hold) reports the hold as its scrollHeight.
 const whenDrawerSettled = (then: (drawer: HTMLElement) => void) => {
-    let last = -1;
-    let held = 0;
+    let last = "";
+    let still = 0;
     let frames = 0;
     const tick = () => {
         const drawer = drawerEl.value?.$el;
         if (!(drawer instanceof HTMLElement)) return;
-        held = drawer.scrollHeight === last ? held + 1 : 0;
-        last = drawer.scrollHeight;
-        if (held >= 2 || ++frames > 30) then(drawer);
+        const rows = drawer.querySelector<HTMLElement>(".specimen-grid-group")?.offsetHeight ?? 0;
+        const now = `${drawer.scrollHeight} ${rows}`;
+        still = now === last ? still + 1 : 0;
+        last = now;
+        if (still >= 2 || ++frames > 30) then(drawer);
         else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -510,7 +555,9 @@ useResizeObserver(
     () => drawerEl.value?.$el as HTMLElement | undefined,
     () => {
         const drawer = drawerEl.value?.$el;
-        if (!(drawer instanceof HTMLElement)) return;
+        // A held or easing menu box is not the port the rest was measured
+        // for; its release landed the rest on the height it eases to.
+        if (!(drawer instanceof HTMLElement) || held || sizeEase) return;
         if ((Number.parseFloat(drawer.style.getPropertyValue("--drawer-end-room")) || 0) > 0) landTop();
     },
 );
@@ -574,6 +621,17 @@ onMounted(() => {
 // clear, and the new rows fade in on the menu clock (both on `--ease-out`).
 // A pick mid-fade supersedes the one before it. Under reduced motion it is the
 // same fade (the motion law: a fade, never a cut); nothing moves either way.
+// FIFTY-FIFTH — a search is the same swap: each keystroke's rows land through
+// the fade, and keystrokes inside one fade coalesce into the last.
+// FIFTY-FIFTH (the re-judge on 280f40bb) — IN THE DROPDOWN THE ROWS LAND
+// BEFORE THEY SHOW. The popover is content-sized, so its rows set its height:
+// a family pick dropped the plate 132 to 155 px in one frame at the desk (Sine
+// to Steps) and the way back to All grew it 78 px in one, and the cleared
+// search's rest ran after its fade-in, throwing a hand-scrolled list to its
+// top in one frame at 64 to 96 % opacity. Now the menu's drawer holds its
+// height through a swap (`hold`), the new rows are landed on their rendered
+// sizes while the grid is still clear (`swapRows`' `land`), and the drawer
+// eases to the height they want (`release`) as they fade in.
 let filterSwap = 0;
 let swapping = false;
 const tokenMs = (name: string, fallback: number): number => {
@@ -581,45 +639,253 @@ const tokenMs = (name: string, fallback: number): number => {
     const n = Number.parseFloat(raw);
     return Number.isFinite(n) ? (raw.endsWith("ms") ? n : n * 1000) : fallback;
 };
-const onFamilyChange = async (v: string) => {
-    familyPick.value = v;
-    if (v === family.value && !swapping) return;
-    const group = (drawerEl.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(
-        ".specimen-grid-group",
-    );
+const token = (name: string, fallback: string): string =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+/** One swap: the grid fades out, `apply` swaps its rows, `land` (the menu)
+ *  places them on their first layout, and the grid fades in. The stage's rows
+ *  are landed by their watcher.
+ *  FIFTY-FIFTH (the judge on aca0d3a2) — THE MENU'S ROWS LAND ON THE FRAME THEY
+ *  ARRIVE. A tile not yet rendered is laid out at its 132 px placeholder
+ *  (`content-visibility: auto`), so the new rows were landed once on that
+ *  layout and again once the drawer's height had held for two frames, all
+ *  while the grid stood clear: the blank plate between the old rows and the
+ *  new ran 83 to 192 ms at the desk under load against production's 41 to
+ *  92. While a swap lands, every tile is laid out at its rendered size from
+ *  the first layout (`data-landing`), so one landing is the settled one, and
+ *  the rows fade in as soon as the old ones are gone. The tiles go back to
+ *  `auto` once that layout has been drawn and their sizes remembered. */
+const swapRows = async (apply: () => void, land?: (drawer: HTMLElement) => void) => {
+    const drawer = drawerEl.value?.$el as HTMLElement | undefined;
+    const group = drawer?.querySelector<HTMLElement>(".specimen-grid-group");
     const swap = ++filterSwap;
-    if (!group?.animate) {
-        family.value = v;
-        return;
-    }
+    const live = () => swap === filterSwap;
+    const fades = !!group?.animate;
+    const easing = token("--ease-out", "ease-out");
     swapping = true;
-    const easing =
-        getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim() || "ease-out";
-    const from = Number.parseFloat(getComputedStyle(group).opacity) || 0;
-    for (const a of group.getAnimations()) a.cancel();
-    await group
-        .animate([{ opacity: from }, { opacity: 0 }], {
+    if (group && fades) {
+        const from = Number.parseFloat(getComputedStyle(group).opacity) || 0;
+        for (const a of group.getAnimations()) a.cancel();
+        const out = group.animate([{ opacity: from }, { opacity: 0 }], {
             duration: tokenMs("--duration-control", 120) * from,
             easing,
             fill: "forwards",
-        })
-        .finished.catch(() => undefined);
-    if (swap !== filterSwap) return;
-    family.value = v;
+        });
+        await out.finished.catch(() => undefined);
+        if (!live()) return;
+        // The grid stays clear by its own style while its rows swap and land,
+        // never by a filling animation held across that wait: held so through
+        // a settle of several frames, the grid at times came back at opacity
+        // 0 once its fade-in ended (on a loaded machine), its rows gone from
+        // the picker.
+        group.style.opacity = "0";
+        out.cancel();
+    }
+    const landing = !!(land && drawer && group);
+    if (landing) group!.dataset.landing = "";
+    apply();
     await nextTick();
-    if (swap !== filterSwap) return;
+    if (!live()) return;
+    if (landing) land!(drawer!);
     swapping = false;
+    if (landing) {
+        // Once this layout has been drawn the tiles have remembered their
+        // sizes, and an off-screen one may skip its contents again at that
+        // size. A later swap that has begun owns the mark.
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                if (live()) delete group!.dataset.landing;
+            }),
+        );
+    }
+    if (!group || !fades) return;
     for (const a of group.getAnimations()) a.cancel();
+    group.style.opacity = "";
     group.animate([{ opacity: 0 }, { opacity: 1 }], {
         duration: tokenMs("--duration-fast", 200),
         easing,
     });
 };
-const visibleGroups = computed(() =>
-    family.value === ALL
-        ? props.groups
-        : props.groups.filter((g) => g.family === family.value),
-);
+
+/** The menu's drawer keeps the height it has now (a running ease's
+ *  included), through the swaps until `release`. */
+const hold = (drawer: HTMLElement) => {
+    if (props.density !== "menu" || held) return;
+    const height = drawer.offsetHeight;
+    if (!height) return;
+    sizeEase?.cancel();
+    sizeEase = null;
+    held = {
+        height,
+        max: drawer.style.maxBlockSize,
+        room: drawer.style.getPropertyValue("--drawer-end-room"),
+    };
+    drawer.style.minBlockSize = drawer.style.maxBlockSize = `${height}px`;
+};
+/** The hold goes. `land` lands the rows' top and fold on the drawer's own
+ *  height; without it the fold the hold kept stands. Where the landed height
+ *  differs from the held one the drawer eases between them, never a step.
+ *  The plate is a whole panel resizing (motion canon, P0a: 0.25 to 0.45 s):
+ *  0.35 s up to 40 px and up to 0.45 s for 320 px, longer as the root of the
+ *  distance (a larger thing moves later and longer), on a symmetric ease that
+ *  leaves rest at no speed and reaches its end at none, with no overshoot on
+ *  a control. Its peak speed is under two thirds of glass's standard curve's:
+ *  on that curve, over 0.2 to 0.25 s, one long frame (45 ms on a loaded
+ *  machine) carried a 17 px change on a phone two fifths of the way. The
+ *  rows' fade (0.2 s) lands before the stretch ends. */
+const release = (drawer: HTMLElement, land?: () => void) => {
+    const was = held;
+    if (!was) {
+        land?.();
+        return;
+    }
+    held = null;
+    drawer.style.minBlockSize = "";
+    drawer.style.maxBlockSize = was.max;
+    land?.();
+    const to = drawer.offsetHeight;
+    const travel = Math.abs(to - was.height);
+    if (travel <= 1 || !drawer.animate) return;
+    const ease = drawer.animate(
+        [
+            { minBlockSize: `${was.height}px`, maxBlockSize: `${was.height}px` },
+            { minBlockSize: `${to}px`, maxBlockSize: `${to}px` },
+        ],
+        {
+            duration: 350 + 100 * Math.sqrt(Math.min(1, Math.max(0, (travel - 40) / 280))),
+            easing: "ease-in-out",
+        },
+    );
+    sizeEase = ease;
+    void ease.finished.then(
+        () => {
+            if (sizeEase === ease) sizeEase = null;
+        },
+        () => undefined,
+    );
+};
+const landEdges = () => {
+    landDrawer();
+    landTop();
+};
+
+const onFamilyChange = async (v: string) => {
+    familyPick.value = v;
+    if (v === family.value && !swapping) return;
+    const drawer = drawerEl.value?.$el;
+    const menu = props.density === "menu" && drawer instanceof HTMLElement;
+    if (menu) hold(drawer);
+    await swapRows(
+        applyPicks,
+        menu
+            ? (d) => {
+                  // Under a search the hold stays until the field is emptied.
+                  if (search) landTop();
+                  else release(d, landEdges);
+              }
+            : undefined,
+    );
+};
+
+// ── FIFTY-FIFTH — the search (the dropdown picker) ──────────────────────
+/** The dropdown is the picker that searches; the stage gallery does not. */
+const searchable = computed(() => props.density === "menu");
+/** What the field holds (answers each key at once) and what the rows show
+ *  (follows it through the fade). */
+const queryPick = ref("");
+const query = ref("");
+/** A swap shows the latest of both picks: a key typed while a family pick
+ *  fades out does not drop the pick. */
+function applyPicks() {
+    family.value = familyPick.value;
+    query.value = queryPick.value;
+}
+const normal = (v: string) => v.trim().toLowerCase();
+/** A curve matches when every word of the query is a part of its name or of
+ *  its family's ("in out" finds ease-in-out; "back" finds the Back family). */
+const matches = (q: string, familyName: string, name: string): boolean => {
+    const words = normal(q).split(/[\s,]+/).filter(Boolean);
+    const hay = `${name} ${familyName}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+};
+
+/** Where the reader is in the list: the first row in view (a family heading
+ *  or a curve), how far below the drawer's top it stands, and the family
+ *  shown. */
+type Place = { key: string; offset: number; family: string };
+const ROWS = ".catalogue-family, .specimen-tile";
+const rowKey = (el: HTMLElement): string =>
+    el.classList.contains("catalogue-family")
+        ? `family ${el.textContent?.trim()}`
+        : `curve ${el.querySelector(".tile-name")?.textContent?.trim()}`;
+const placeOf = (drawer: HTMLElement): Place | null => {
+    const at = drawer.scrollTop;
+    const first = rowsOf(drawer, ROWS)
+        .filter((row) => row.bottom - at > 0.5)
+        .reduce<ReturnType<typeof rowsOf>[number] | null>(
+            (a, row) => (a && a.top <= row.top ? a : row),
+            null,
+        );
+    return first ? { key: rowKey(first.el), offset: first.top - at, family: family.value } : null;
+};
+/** The list scrolls so that row stands where it stood; false where the rows
+ *  shown no longer hold it. Rows are found by name, not by scroll offset: the
+ *  tiles a search took away come back at their placeholder size. */
+const returnTo = (drawer: HTMLElement, place: Place): boolean => {
+    if (place.family !== family.value) return false;
+    const row = rowsOf(drawer, ROWS).find((r) => rowKey(r.el) === place.key);
+    if (!row) return false;
+    const top = row.top - place.offset;
+    if (Math.abs(drawer.scrollTop - top) > 0.5) drawer.scrollTop = top;
+    return true;
+};
+/** The search under way: where the reader was when it began. */
+let search: { place: Place | null } | null = null;
+// The drawer keeps the height it had when the search began, from its first
+// key until the field is emptied, so the popover neither shrinks nor grows
+// under the reader's typing; released on the keystroke that emptied the
+// field, the popover fell to the old rows' height for the fade-out's length
+// (384 → 156 → 384 px at the desk; on a landscape phone it dropped 119 px).
+// The emptied field brings the list back as it stood: the row the reader was
+// at, where it stood, under the fold the hold kept, so the box keeps its
+// height on every frame and nothing moves once the rows show. Where that row
+// is not in the list (a family was picked during the search) the list lands
+// as a family pick does.
+watch(queryPick, (v) => {
+    if (normal(v) === normal(query.value) && !swapping) return;
+    const drawer = drawerEl.value?.$el;
+    if (drawer instanceof HTMLElement && normal(v) && !search) {
+        search = { place: placeOf(drawer) };
+        hold(drawer);
+    }
+    void swapRows(applyPicks, (d) => {
+        if (normal(query.value)) {
+            // A search's rows rest as a filter's do, under the hold.
+            landTop();
+            return;
+        }
+        const place = search?.place ?? null;
+        if (held) d.style.setProperty("--drawer-end-room", held.room);
+        const back = place !== null && returnTo(d, place);
+        search = null;
+        release(d, back ? undefined : landEdges);
+    });
+});
+/** Enter in the field picks the first curve shown. */
+const pickFirstMatch = () => {
+    const first = visibleGroups.value[0]?.items[0];
+    if (first) emit("update:modelValue", first.name);
+};
+const visibleGroups = computed(() => {
+    const byFamily =
+        family.value === ALL
+            ? props.groups
+            : props.groups.filter((g) => g.family === family.value);
+    const q = normal(query.value);
+    if (!q) return byFamily;
+    return byFamily
+        .map((g) => ({ ...g, items: g.items.filter((i) => matches(q, g.family, i.name)) }))
+        .filter((g) => g.items.length > 0);
+});
 // The drawer's rows change with the filter (and its own top with the strip).
 // KF-07 — on a restored drawer the strip settling (fonts, measure) is no
 // reason to move the visitor's rest: only the fold is landed again until the
@@ -627,6 +893,8 @@ const visibleGroups = computed(() =>
 watch(
     [visibleGroups, filterIsStrip],
     ([groups], [prevGroups]) => {
+        // The menu's rows change only by a swap, which lands them itself.
+        if (props.density === "menu") return;
         if (restore !== undefined && groups === prevGroups && !visitorMoved) {
             if (!restoring) landDrawer();
             return;
@@ -695,10 +963,15 @@ let tileSnapshot: TileEntry[] = [];
 const visibleStages = new Set<Element>();
 let io: IntersectionObserver | null = null;
 
+/** FIFTY-FOURTH, the easing cards — the clock's last painted phase: where a ball the clock
+ *  owns stands now (paused or playing). Unclocked, every ball rests at 0. */
+let clockPhase = 0;
+
 const paintTileDots = (phase: number) => {
+    clockPhase = phase;
     for (const { el, stage, plot } of tileSnapshot) {
         if (stage && !visibleStages.has(stage)) continue;
-        el.style.transform = plot.place(phase);
+        el.style.transform = plot.place(ballAt(el.dataset.curve ?? "", phase));
     }
 };
 
@@ -749,69 +1022,119 @@ const wirePainter = async () => {
 // at the same time fraction, so the ball moves by the tile's own easing (x is
 // time, y is the curve's value). Leaving fades the trace out and walks the
 // ball calmly home. Nothing appears or vanishes in a frame: the trace starts
-// at zero length and leaves by its ink. On the clocked stage the ball belongs
-// to the sweep clock, so the hover draws the trace alone. Reduced motion: the
-// hover keeps its ink change (CSS) and draws nothing. The tween is the
-// library's own `NumericAnimation` (one rAF loop per moving tile, stopped on
-// leave and on unmount).
-type TraceState = { p: number; draw: number; ink: number };
+// at zero length and leaves by its ink. Reduced motion: the hover keeps its
+// ink change (CSS) and draws nothing. The tween is the library's own
+// `NumericAnimation` (one rAF loop per moving tile, stopped on leave and on
+// unmount).
+//
+// FIFTY-FOURTH, the easing cards (owner, 23 Nov: "hovering, even when not playing, should
+// move the ball, and account for partial, paused, progress, and account for
+// playing when mid hover") — THE HOVER TAKES THE BALL, on the clocked stage
+// too. The stage's balls belonged to the sweep clock, so a hover there drew
+// the trace alone and the ball never moved. Now the hover holds the ball
+// (`w`, its hold: 1 while the pointer is on the tile) from wherever it stands,
+// the clock's paused or partial progress or a ball mid-sweep, and rides it
+// from there to the curve's end; a ball already at the end walks back to the
+// start and draws the whole curve. Leaving hands it back: the hold eases to
+// 0, so the ball glides from the hover's place to where the clock now is,
+// still or moving, and the clock owns it again. Unclocked (the dropdown) the
+// clock's place is the curve's start, so the menu behaves as before.
+type TraceState = { p: number; draw: number; ink: number; w: number };
 const DRAW_MS = 900;
+const REWIND_MS = 300;
 const RETURN_MS = 520;
+/** A ball this close to the curve's end has nothing left to draw: it replays. */
+const AT_END = 0.97;
 const traces = new Map<string, { state: TraceState; tween: NumericAnimation<TraceState> | null }>();
+
+/** Where the ball on `name`'s tile stands: the hover's place, the clock's,
+ *  or between the two while one hands it to the other. */
+function ballAt(name: string, phase: number): number {
+    const s = traces.get(name)?.state;
+    return s ? s.w * s.p + (1 - s.w) * phase : phase;
+}
 
 const paintTrace = (tile: HTMLElement, name: string, s: TraceState) => {
     tile.style.setProperty("--trace-draw", s.draw.toFixed(4));
     tile.style.setProperty("--trace-ink", s.ink.toFixed(4));
-    if (props.clock) return; // the sweep clock owns the ball on the stage
     const carriage = tile.querySelector<HTMLElement>(".tile-carriage");
-    if (carriage) carriage.style.transform = plotFor(name).place(s.p);
+    if (carriage) carriage.style.transform = plotFor(name).place(ballAt(name, clockPhase));
 };
 
 const runTrace = (
     tile: HTMLElement,
     name: string,
-    to: TraceState,
+    frames: TraceState[],
     duration: number,
-    options: { positions?: number[]; mid?: TraceState; ease?: TimingFunction } = {},
+    options: { positions?: number[]; ease?: TimingFunction; release?: boolean } = {},
 ) => {
-    const entry = traces.get(name) ?? { state: { p: 0, draw: 0, ink: 0 }, tween: null };
+    const entry = traces.get(name) ?? { state: frames[0]!, tween: null };
     traces.set(name, entry);
     entry.tween?.stop();
-    const from = { ...entry.state };
-    const frames = options.mid ? [from, options.mid, to] : [from, to];
     const tween = new NumericAnimation<TraceState>(frames, {
         duration,
         positions: options.positions,
         timingFunction: options.ease,
     });
     entry.tween = tween;
-    void tween.play((s) => {
-        entry.state = { ...s };
-        paintTrace(tile, name, entry.state);
-    });
+    void tween
+        .play((s) => {
+            entry.state = { ...s };
+            paintTrace(tile, name, entry.state);
+        })
+        .then(() => {
+            // Handed back whole: the clock owns the ball again.
+            if (options.release && entry.tween === tween && traces.get(name) === entry)
+                traces.delete(name);
+        });
 };
 
 const onTileEnter = (name: string, e: PointerEvent) => {
     if (reducedMotion.value) return;
     const tile = e.currentTarget as HTMLElement;
-    const at = traces.get(name)?.state ?? { p: 0, draw: 0, ink: 0 };
-    // A re-entry mid-return carries on from where the ball is; a fresh hover
-    // starts the trace at zero length (it is invisible there, so nothing cuts).
-    const start = at.ink > 0.01 ? at : { p: at.p, draw: at.p, ink: at.ink };
-    traces.set(name, { state: start, tween: traces.get(name)?.tween ?? null });
-    const remaining = Math.max(0.15, 1 - start.p);
-    runTrace(tile, name, { p: 1, draw: 1, ink: 1 }, DRAW_MS * remaining, {
-        mid: { p: start.p + (1 - start.p) * 0.12, draw: start.draw + (1 - start.draw) * 0.12, ink: 1 },
-        positions: [0, 12, 100],
-    });
+    const at = traces.get(name)?.state;
+    // The hover takes the ball where it is painted now: the clock's place (a
+    // pause, a partial sweep, a ball in flight) or a hand-back under way.
+    const p = ballAt(name, clockPhase);
+    // A re-entry mid-return keeps its trace; a fresh hover starts the trace at
+    // the ball (it is invisible there, so nothing cuts).
+    const fresh = !at || at.ink <= 0.01;
+    if (p >= AT_END) {
+        // Nothing left to draw: the ball walks back to the start, then draws.
+        const start = { p, draw: 0, ink: fresh ? 0 : at!.ink, w: 1 };
+        const total = REWIND_MS + DRAW_MS;
+        runTrace(
+            tile,
+            name,
+            [start, { p: 0, draw: 0, ink: 1, w: 1 }, { p: 1, draw: 1, ink: 1, w: 1 }],
+            total,
+            { positions: [0, (REWIND_MS / total) * 100, 100] },
+        );
+        return;
+    }
+    const start = fresh ? { p, draw: p, ink: 0, w: 1 } : { ...at!, p, w: 1 };
+    const remaining = Math.max(0.15, 1 - p);
+    runTrace(
+        tile,
+        name,
+        [
+            start,
+            { p: p + (1 - p) * 0.12, draw: start.draw + (1 - start.draw) * 0.12, ink: 1, w: 1 },
+            { p: 1, draw: 1, ink: 1, w: 1 },
+        ],
+        DRAW_MS * remaining,
+        { positions: [0, 12, 100] },
+    );
 };
 
 const onTileLeave = (name: string, e: PointerEvent) => {
     const entry = traces.get(name);
     if (!entry || reducedMotion.value) return;
     const tile = e.currentTarget as HTMLElement;
-    runTrace(tile, name, { p: 0, draw: entry.state.draw, ink: 0 }, RETURN_MS, {
+    const from = { ...entry.state };
+    runTrace(tile, name, [from, { p: from.p, draw: from.draw, ink: 0, w: 0 }], RETURN_MS, {
         ease: easeOutCubic,
+        release: true,
     });
 };
 
@@ -885,6 +1208,49 @@ watch(
     }
 }
 
+/* FIFTY-FIFTH — the dropdown's head row: the search field takes the row and
+   the family Select keeps its own width beside it (one row, not two, so the
+   curves keep the height). On the stage the head is no box of its own. */
+.catalogue-head {
+    display: contents;
+}
+.catalogue-head[data-searchable] {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+.catalogue-search {
+    position: relative;
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+.catalogue-search-glyph {
+    position: absolute;
+    inset-inline-start: 0.75rem;
+    top: 50%;
+    translate: 0 -50%;
+    width: 1rem;
+    height: 1rem;
+    color: var(--muted-foreground);
+    pointer-events: none;
+    z-index: 1;
+}
+.catalogue-search-field {
+    width: 100%;
+    padding-inline-start: 2.25rem;
+}
+/* A field on a phone is set at 16 px (the type floor; iOS zooms a smaller one). */
+@media (pointer: coarse) {
+    .catalogue-search-field {
+        font-size: max(1rem, 16px);
+    }
+}
+.catalogue-empty {
+    padding: 0.75rem 0.25rem;
+}
+
 /* ── 2 · the divider (glass Separator owns its hairline) ── */
 .catalogue-divider {
     flex: none;
@@ -943,8 +1309,10 @@ watch(
     );
     gap: 0.5rem;
 }
+/* FIFTY-FIFTH — the wider dropdown seats larger tiles: four across at the
+   desk (42rem), two on a phone (the half-row floor below). */
 [data-density="menu"] .specimen-grid {
-    --tile-min: 6.75rem;
+    --tile-min: 8rem;
 }
 /* X-DS r7 pass 14 (KF-C14-03) — the stage seats a FAMILY per row. Its track
    count came from the container alone (auto-fill: 4 at the 1440 stage), so the
@@ -988,6 +1356,12 @@ watch(
        in every tile, and a note hangs into the row's spare height. */
     justify-content: flex-start;
     height: auto;
+}
+/* FIFTY-FIFTH — while a swap lands the menu's rows (`swapRows`), each tile is
+   laid out at its rendered size from the first layout, never its placeholder,
+   so the rows are placed once, on the frame they arrive. */
+.specimen-grid-group[data-landing] .specimen-tile {
+    content-visibility: visible;
 }
 /* X-DS pass 3 · KF-C3-03 — the stage keeps a 2:1 aspect, not a fixed 3.25rem
    band: on a ~180px tile the band drew each sparkline ~165x34 (5:1), so ease,

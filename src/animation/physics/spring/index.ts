@@ -26,8 +26,15 @@ export { durationToSpringOptions, settleTime } from "./solver";
 export type { SpringDurationOptions, SpringSettleOptions } from "./solver";
 export {
     linearFromSamples,
+    springKeyframes,
     springLinearStops,
     springTimingFunction,
     springTimingLUT,
 } from "./css";
-export type { SpringLinearStopsOptions, SpringTimingFunctionOptions } from "./css";
+export type {
+    SpringKeyframes,
+    SpringKeyframesOptions,
+    SpringLinearStopsOptions,
+    SpringState,
+    SpringTimingFunctionOptions,
+} from "./css";

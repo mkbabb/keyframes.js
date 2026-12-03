@@ -14,16 +14,16 @@
  *     `layout="detached"` (the served `da` probe reads the band itself).
  * (4) A2-KE-L1-8 — the scene stage header is ONE component: every stage site
  *     renders `SceneStageHeader`; no stage paints a status badge (restraint).
- * (5) A2-KE-L3-15 · UIA-KF-179 — the Timeline ribbon is ONE row with a lead
- *     action: the lead is labelled, the rest are named icon commands, no wrap;
- *     the row ends on the overflow that carries the four tools (r4panes).
+ * (5) A2-KE-L3-15 · UIA-KF-179 → FIFTY-FOURTH C — the Timeline's verbs are ONE
+ *     row: a centred glass dock of named seats, the Keyframes ribbon's idiom
+ *     (owner [42]), never wrapping.
  * (6) UIA-KF-175 — Apply CSS is a toggle and says so (`aria-pressed`).
  * (7) UIA-KF-173 — the two clipboard verbs are named for what they copy.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { createApp, h, reactive } from "vue";
+import { createApp, h, markRaw, reactive } from "vue";
 import {
     CHANNEL_COMMANDS_KEY,
     createChannelCommandSeat,
@@ -149,41 +149,40 @@ function mountRibbon(selectedControl: string, cssApplied = false) {
     return el;
 }
 
-describe("(5) A2-KE-L3-15 · UIA-KF-179 — the Timeline verbs are one row with a lead", () => {
+describe("(5) A2-KE-L3-15 · UIA-KF-179 → FIFTY-FOURTH C — the Timeline verbs are one centred dock", () => {
     // X-DS pass 2 (KF-C2-04) — the row is KeyframeTimeline's own (it
-    // teleports into the ribbon while docked; timeline-expanded-surface pins
-    // where it lands), so its structure is read off the timeline.
-    // X-DS pass 4 (KF-C4-12) — the three CSS paths are quiet and labelled
-    // (they were icon-only capsules whose glyphs did not say which was import
-    // and which export).
-    it("the lead is labelled, the others are quiet labelled commands, and the row never wraps", () => {
+    // teleports into the ribbon; timeline-expanded-surface pins where it
+    // lands), so its structure is read off the timeline. FIFTY-FOURTH C —
+    // the row is the Keyframes ribbon's idiom (owner [42]): one glass dock,
+    // centred, each verb a seat with a tooltip and an accessible name.
+    it("one dock, three named seats, centred, never wrapping", async () => {
+        const { warmKfEngine, kfEngine } = await import("@kf-engine");
+        await warmKfEngine();
+        const target = document.createElement("div");
+        document.body.appendChild(target);
+        const animation = markRaw(
+            new (kfEngine().CSSKeyframesAnimation)({ duration: 1000 } as never, target).fromString(
+                "@keyframes verbs { from { opacity: 0; } to { opacity: 1; } }",
+            ),
+        );
         const el = document.createElement("div");
         document.body.appendChild(el);
         const app = createApp({
-            render: () =>
-                h(TooltipProvider, null, () =>
-                    h(KeyframeTimeline, { targets: [document.createElement("div")], expanded: false }),
-                ),
+            render: () => h(TooltipProvider, null, () => h(KeyframeTimeline, { animation })),
         });
-        app.component("CSSPasteDialog", { render: () => null });
         app.mount(el);
         mounted.push({ unmount: () => app.unmount(), el });
-        const lead = [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Snapshot")!;
-        // X.KF.W13X.r4panes (UIA-KF-179, the two-toolbars limb) — the row is
-        // the instrument's ONE toolbar: the four verbs, then the overflow that
-        // carries Undo / Redo / Clear all / Unfold.
-        const all = [...lead.parentElement!.querySelectorAll("button")];
-        expect(all).toHaveLength(5);
-        expect(all[4]?.getAttribute("aria-label")).toBe("More timeline actions");
-        const buttons = all.slice(0, 4);
-        expect(buttons[0]?.hasAttribute("data-icon-only")).toBe(false);
-        expect(buttons.slice(1).map((b) => b.textContent?.trim())).toEqual(["Import", "Add", "Export"]);
-        for (const b of buttons.slice(1)) {
-            expect(b.hasAttribute("data-icon-only")).toBe(false);
-            expect(b.getAttribute("data-emphasis")).toBe("quiet");
-            expect(b.getAttribute("aria-label")).toBeTruthy();
-        }
-        expect(lead.parentElement?.className).not.toMatch(/flex-wrap/);
+        const seats = [...el.querySelectorAll<HTMLElement>("[data-timeline-verb]")];
+        expect(seats.map((b) => b.getAttribute("aria-label"))).toEqual([
+            "Add a keyframe at the playhead",
+            "Remove this keyframe",
+            "Copy keyframes",
+        ]);
+        const docks = new Set(seats.map((b) => b.closest(".glass-dock")));
+        expect(docks.size, "one dock holds every verb").toBe(1);
+        const row = seats[0]!.closest(".ribbon-dock")!;
+        expect(row.className).toMatch(/justify-center/);
+        expect(row.className).not.toMatch(/flex-wrap/);
     });
 });
 

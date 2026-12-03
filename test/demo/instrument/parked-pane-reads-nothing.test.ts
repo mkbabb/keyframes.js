@@ -13,7 +13,7 @@
  * Born red: before the fact, both read the clock whatever the pane's state.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, provide, ref, shallowRef } from "vue";
+import { defineComponent, h, markRaw, nextTick, provide, ref, shallowRef } from "vue";
 import { mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
 import type { SequenceTimelineSource } from "@composables/scene-facility/sequenceTimeline";
@@ -121,43 +121,53 @@ describe("the Sequence lanes in a parked pane", () => {
 });
 
 describe("the keyframe Timeline in a parked pane", () => {
-    /** A running clock that counts the mirror's reads of it. */
-    const runningClock = () => {
+    /** The channel itself (FIFTY-FOURTH C: the timeline reads the channel's
+     *  clock), with a counter on every read of its time. */
+    const runningChannel = async () => {
+        const { warmKfEngine, kfEngine } = await import("@kf-engine");
+        await warmKfEngine();
+        const target = document.createElement("div");
+        document.body.appendChild(target);
+        const animation = markRaw(
+            new (kfEngine().CSSKeyframesAnimation)({ duration: 1000 } as never, target).fromString(
+                "@keyframes parked { from { opacity: 0; } to { opacity: 1; } }",
+            ),
+        );
         const reads = { n: 0 };
-        const clock = {
-            get started() {
+        Object.defineProperty(animation, "effectiveT", {
+            configurable: true,
+            get: () => {
                 reads.n++;
-                return true;
+                return 250;
             },
-            paused: false,
-            t: 250,
-            options: { duration: 1000 },
-        };
-        return { clock, reads };
+        });
+        return { animation, reads };
     };
 
     it("reads no frame of the clock while parked, and every frame once shown", async () => {
-        const { clock, reads } = runningClock();
+        const { animation, reads } = await runningChannel();
         const shown = shallowRef(false);
-        const targets: HTMLElement[] = [document.createElement("div")];
         const w = mount(
             defineComponent(() => {
                 provide(PANE_SHOWN_KEY, shown);
-                return () => h(TooltipProvider, null, () => h(KeyframeTimeline, { targets, clock }));
+                return () => h(TooltipProvider, null, () => h(KeyframeTimeline, { animation, playing: true }));
             }),
-            { attachTo: document.body, global: { stubs: { CSSCodeEditor: true, CSSPasteDialog: true } } },
+            { attachTo: document.body },
         );
         mounts.push(w);
         await nextTick();
+        // the mount reads the clock once, to draw where it stands
+        const atMount = reads.n;
+        expect(atMount, "once at mount, never a loop's worth").toBeLessThanOrEqual(1);
         await frames(10);
-        expect(reads.n).toBe(0);
+        expect(reads.n).toBe(atMount);
 
         shown.value = true;
         await nextTick();
         await frames(10);
-        expect(reads.n).toBeGreaterThanOrEqual(9);
+        expect(reads.n - atMount).toBeGreaterThanOrEqual(9);
 
-        // Parked again: the mirror stops.
+        // Parked again: the read-back stops.
         shown.value = false;
         await nextTick();
         const at = reads.n;

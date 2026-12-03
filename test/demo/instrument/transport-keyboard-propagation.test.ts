@@ -121,7 +121,6 @@ const stored = (over: Partial<StoredAnimationGroupControlOptions> = {}) =>
     ({
         selectedControl: "controls",
         selectedAnimation: "alpha",
-        isTimelineExpanded: false,
         isControlsPanelOpen: true,
         keyframeControls: {
             selectedKeyframesControl: "keyframes",

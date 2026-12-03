@@ -49,7 +49,6 @@ async function mountOn(selectedControl: string) {
         selectedAnimation: "a",
         selectedControl,
         isControlsPanelOpen: true,
-        isTimelineExpanded: false,
     });
     const group = {
         animations: { a: { animation: { id: "a" }, layer: undefined } },
