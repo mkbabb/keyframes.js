@@ -15,7 +15,7 @@
  *  3. The envelope still bounds the trajectory, and its sup over [t, t + w]
  *     the trajectory over the window, in every regime.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     durationToSpringOptions,
     settleTime,
@@ -25,7 +25,7 @@ import { solveDampedHarmonic } from "../../src/animation/physics/spring/solver";
 import { decayEnvelope } from "../../src/animation/physics/spring/solver/settle";
 import type { SpringKeyframesOptions } from "../../src/animation/physics/spring";
 
-/** ζ a few rounding errors either side of 1, and 1 itself last. */
+/** ζ a few rounding errors either side of 1. */
 const NEAR = [
     1 - 1e-11,
     1 - 1e-13,
@@ -86,8 +86,6 @@ function maxDeviation(o: SpringKeyframesOptions, zeta: number): number {
     }
     return worst;
 }
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("springKeyframes near critical damping", () => {
     for (const leg of LEGS) {
