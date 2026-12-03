@@ -82,6 +82,10 @@ export function settleTime(opts: SpringSettleOptions): number {
  * `onset`; `supBound(t, w)` bounds both over `[t, t + w]` for any `t ≥ 0`.
  * Same coefficients as `solvePreparedDampedHarmonic`.
  *
+ * The bound stays finite as ζ → 1 from either side and tends to the ζ = 1
+ * bound there, so a spring a rounding error off critical damping is bounded
+ * like a critical one.
+ *
  * Shared by {@link lastExit} and the spring keyframe sampler.
  */
 interface DecayEnvelope {
@@ -98,48 +102,83 @@ export function decayEnvelope(
     zeta: number,
     omegaD: number,
 ): DecayEnvelope {
-    let bound: (t: number) => [number, number];
-    // sup of the bound over [t, t + w]; the bound itself where it never rises.
-    let supBound: (t: number, w: number) => [number, number] = (t) => bound(t);
-    let onset = 0;
+    // `at(t, s)` bounds the trajectory over [t, s], s ≥ t: the decay is read
+    // at t (it only falls), the growing factor at s (it only rises).
+    let at: (t: number, s: number) => [number, number];
+    let onset: number;
     if (zeta < 1) {
-        const A = x0;
-        const B = (v0 + zeta * omega * x0) / omegaD;
-        const M = Math.hypot(A, B);
-        // The velocity term rotates the same amplitude by √(ωd² + ζ²ω²) = ω.
-        bound = (t) => {
-            const d = Math.exp(-zeta * omega * t) * M;
-            return [d, d * omega];
+        // x = e^{−ζωt}(A cos ωd·t + B sin ωd·t), A = x0, B = C/ωd, C = v0 + ζωx0.
+        // Two bounds, the smaller taken:
+        //  · the rotating amplitude M = hypot(A, B) (the velocity term rotates
+        //    it by √(ωd² + ζ²ω²) = ω), tight for a ringing spring but
+        //    unbounded as ωd → 0;
+        //  · |sin ωd·t| / ωd ≤ m(t) = min(t, 1/ωd), which stays finite and
+        //    tends to the ζ = 1 bound:
+        //      |x| ≤ e^{−ζωt} (|A| + |C| m)
+        //      |v| ≤ e^{−ζωt} (|C − ζωA| + (ωd²|A| + ζω|C|) m).
+        const a = zeta * omega;
+        const C = v0 + a * x0;
+        const M = Math.hypot(x0, C / omegaD);
+        const cX = Math.abs(x0);
+        const cC = Math.abs(C);
+        const cV = Math.abs(C - a * x0);
+        const kV = omegaD * omegaD * cX + a * cC;
+        const mCap = 1 / omegaD;
+        at = (t, s) => {
+            const d = Math.exp(-a * t);
+            const m = Math.min(s, mCap);
+            return [d * Math.min(M, cX + cC * m), d * Math.min(M * omega, cV + kV * m)];
         };
+        // e^{−at}(c + k·min(t, 1/ωd)) falls from min(1/a, 1/ωd) on.
+        onset = 1 / Math.max(a, omegaD);
     } else if (zeta === 1) {
         const A = x0;
         const B = v0 + omega * x0;
         const aB = Math.abs(B);
         const cA = Math.abs(A);
         const cV = Math.abs(B - omega * A);
+        // e^{−ωs}(c + k·s) ≤ e^{−ωt}(c + k·s′) for t ≤ s ≤ s′.
+        at = (t, s) => {
+            const d = Math.exp(-omega * t);
+            return [d * (cA + aB * s), d * (cV + omega * aB * s)];
+        };
         onset = 1 / omega;
-        bound = (t) => {
-            const d = Math.exp(-omega * t);
-            return [d * (cA + aB * t), d * (cV + omega * aB * t)];
-        };
-        // e^{−ωs}(c + k·s) ≤ e^{−ωt}(c + k·(t + w)) for s ∈ [t, t + w].
-        supBound = (t, w) => {
-            const d = Math.exp(-omega * t);
-            return [d * (cA + aB * (t + w)), d * (cV + omega * aB * (t + w))];
-        };
     } else {
+        // x = A e1 + B e2 (e_i = e^{r_i t}, r2 < r1 ≤ 0), B = x0 − A. Two
+        // bounds, the smaller taken:
+        //  · |A| e1 + |B| e2, unbounded as r1 − r2 → 0 (A, B → ∞);
+        //  · x = x0 e2 + A (e1 − e2) and v = v0 e2 + r1 A (e1 − e2), with
+        //    0 ≤ e1 − e2 ≤ e1 min(1, (r1 − r2) t) and |A| (r1 − r2) = |v0 − r2 x0|,
+        //    which stays finite and tends to the ζ = 1 bound:
+        //      |x| ≤ |x0| e2 + g,  |v| ≤ |v0| e2 + |r1| g,
+        //      g = e1 min(|A|, |v0 − r2 x0| t).
         const disc = omega * Math.sqrt(zeta * zeta - 1);
         const r1 = -zeta * omega + disc;
         const r2 = -zeta * omega - disc;
         const A = (v0 - r2 * x0) / (r1 - r2);
         const B = x0 - A;
-        bound = (t) => {
-            const e1 = Math.abs(A) * Math.exp(r1 * t);
-            const e2 = Math.abs(B) * Math.exp(r2 * t);
-            return [e1 + e2, e1 * -r1 + e2 * -r2];
+        const cA = Math.abs(A);
+        const cB = Math.abs(B);
+        const cX = Math.abs(x0);
+        const cV = Math.abs(v0);
+        const k = Math.abs(v0 - r2 * x0);
+        at = (t, s) => {
+            const e1 = Math.exp(r1 * t);
+            const e2 = Math.exp(r2 * t);
+            const g = e1 * Math.min(cA, k * s);
+            return [
+                Math.min(cA * e1 + cB * e2, cX * e2 + g),
+                Math.min(cA * -r1 * e1 + cB * -r2 * e2, cV * e2 + -r1 * g),
+            ];
         };
+        // e^{r1 t} min(|A|, k t) falls from min(1/|r1|, 1/(r1 − r2)) on.
+        onset = 1 / Math.max(-r1, r1 - r2);
     }
-    return { bound, supBound, onset };
+    return {
+        bound: (t) => at(t, t),
+        supBound: (t, w) => at(t, t + w),
+        onset,
+    };
 }
 
 /**

@@ -70,7 +70,7 @@ const CHECK_POINTS = 16;
 const BISECTIONS = 10;
 /** The shortest segment, as a fraction of the span. */
 const MIN_STEP = 2 ** -30;
-/** More keyframes than this means the tolerance is too tight to be useful. */
+/** The most keyframes one spring may take; one that needs more throws. */
 const MAX_KEYFRAMES = 10_000;
 
 /**
@@ -95,7 +95,9 @@ const MAX_KEYFRAMES = 10_000;
  * @throws RangeError on a non-finite input, a `response`, `tolerance` or
  *   `settleThreshold` that is not > 0, a negative `dampingFraction`, a spring
  *   that never settles (undamped, or damped past floating-point range), or a
- *   tolerance so tight it would take more than 10 000 keyframes.
+ *   spring that needs more than 10 000 keyframes to stay within the tolerance
+ *   (a tolerance very small beside the travel, or a spring that rings for
+ *   many cycles).
  *
  * @example
  * const kf = springKeyframes({
@@ -263,8 +265,9 @@ export function springKeyframes(opts: SpringKeyframesOptions): SpringKeyframes {
         step = lo;
         if (times.length > MAX_KEYFRAMES) {
             throw new RangeError(
-                `springKeyframes: tolerance ${tolerance} needs more than ${MAX_KEYFRAMES} ` +
-                    "keyframes for this spring; loosen it.",
+                `springKeyframes: this spring needs more than ${MAX_KEYFRAMES} keyframes ` +
+                    `to stay within tolerance ${tolerance} over its ` +
+                    `${Number(duration.toPrecision(3))} s span.`,
             );
         }
     }
