@@ -645,5 +645,15 @@ defineExpose({
     .timeline-stop[data-state="current"] {
         scale: 1;
     }
+    /* A stop born after the pane opened fades in at its size (glass 11.1.1 on
+       no longer stills this rule's scale under reduced motion). */
+    .timeline-stop[data-born] {
+        animation-name: timeline-stop-fade-in;
+    }
+}
+@keyframes timeline-stop-fade-in {
+    from {
+        opacity: 0;
+    }
 }
 </style>
