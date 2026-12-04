@@ -209,6 +209,14 @@ describe("springKeyframes — the curve to a set tolerance", () => {
         }
         expect(() => springKeyframes(ok).at(Number.NaN)).toThrow(RangeError);
     });
+
+    it("says a spring that rings for many cycles needs more than the keyframe cap", () => {
+        // ~2 400 cycles before it settles: far more than 10 000 keyframes at this tolerance.
+        const ringing = { response: 0.5, dampingFraction: 0.0005, target: 1, tolerance: 1e-3 };
+        expect(() => springKeyframes(ringing)).toThrow(
+            /^springKeyframes: this spring needs more than 10000 keyframes to stay within tolerance 0\.001 over its \d[\d.e+]* s span\.$/,
+        );
+    });
 });
 
 describe("springKeyframes — the spring's state at any time", () => {
