@@ -12,6 +12,13 @@
    rail geometry tokens. Gold is glass-ui's --gold, not a demo copy. */
 @import "./design-idioms.css";
 @import "./layout.css";
+/* Glass's disclosure stylesheet (collapsible.css, loaded by its component, not
+   through `./styles`) sets its line height from `--leading-small`, a theme
+   bridge Tailwind writes only when a source names it. With demo/ as the source
+   nothing did, and a disclosure's text took its parent's line height. Naming
+   that one stylesheet as a source writes the bridge back (48 bytes) and nothing
+   else. Glass's share: read `--type-leading-small` there. */
+@source "../../node_modules/@mkbabb/glass-ui/dist/collapsible.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ════════════════════════════════════════════════════════════════════════
