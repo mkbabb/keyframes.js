@@ -318,8 +318,9 @@ const renderTimeline = (): VNode | null => {
             // ~220 px imported, at 1440). The ribbon now follows the last row,
             // as on the Controls surface; the pane still ends on the stage's
             // foot (KF-C10-10), with the left-over block under the transport.
-            // `.channel-timeline` names it for its reduced-motion rule below.
-            class: "channel-timeline animate-in fade-in slide-in-from-right-2 duration-fast",
+            // Under reduced motion glass's own rule for `animate-in` (11.1.2
+            // on) fades it in where it rests, over at most 150 ms.
+            class: "animate-in fade-in slide-in-from-right-2 duration-fast",
         },
         // FIFTY-FOURTH C — the timeline is the channel: it is handed the
         // channel itself, and its seek is the transport's (scrub start, seek,
@@ -510,17 +511,6 @@ watch(
    Monaco's worker/model/themes (the INP win). Baseline 2025-09-15. */
 .monaco-pane.inactive {
     content-visibility: hidden;
-}
-
-/* Reduced motion: the timeline fades in where it rests. Its entrance is made of
-   utility classes, which glass's `reduced-motion` layer stills to a cut (that
-   layer outranks `utilities`); this unlayered rule gives the fade its clock
-   back and takes out the slide. */
-@media (prefers-reduced-motion: reduce) {
-    .channel-controls :deep(.channel-timeline) {
-        --tw-enter-translate-x: 0;
-        animation-duration: var(--duration-fast);
-    }
 }
 
 /* Where content-visibility is unsupported, fall back to display:none so the
