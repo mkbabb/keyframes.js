@@ -753,10 +753,13 @@ const fadeSheet = (from: number, to: 0 | 1): Animation | null => {
     cancelFade();
     const fallback = to === 1 ? "ease-out" : "ease-in";
     const token = getComputedStyle(el).getPropertyValue(`--${fallback}`).trim();
+    // Filled both ways: a fade started as the sheet arrives can take a start
+    // time a little after the next frame's (Chromium, on a loaded machine),
+    // and with no backward fill that frame painted the plate whole.
     const timing = (easing: string): KeyframeAnimationOptions => ({
         duration: reducedMotion.value ? SHEET_REDUCED_MS : to === 1 ? SHEET_IN_MS : SHEET_OUT_MS,
         easing,
-        fill: "forwards",
+        fill: "both",
     });
     const frames = [{ "--sheet-fade": from }, { "--sheet-fade": to }];
     try {
