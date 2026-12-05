@@ -398,23 +398,43 @@
 }
 
 /* .disclosure-chevron — X-DS pass 15 (KF-C15-01): the app's ONE chevron-row
-   disclosure (a quiet glass Button as the CollapsibleTrigger, a ChevronRight,
-   the row's name). It turns a quarter when its trigger is open. Stated once:
-   the entry artifact's 'compileToEntry() CSS' row and the spring field's
-   'Peak overshoot' row both read it. */
+   disclosure (a quiet glass Button as the CollapsibleTrigger, a chevron, the
+   row's name). It turns a quarter when its trigger is open. Stated once: the
+   entry artifact's 'compileToEntry() CSS' row and the spring field's 'Peak
+   overshoot' row both read it. The chevron is two faces in one cell, the rest
+   face (right) and the turned one (down); the turned face shows only under
+   reduced motion. */
 .disclosure-chevron {
+    display: inline-grid;
+    flex-shrink: 0;
     transition: transform var(--duration-fast, 150ms) ease;
+}
+.disclosure-chevron > [data-face] {
+    grid-area: 1 / 1;
+}
+.disclosure-chevron > [data-face="turned"] {
+    opacity: 0;
 }
 [data-state="open"] > .disclosure-chevron {
     transform: rotate(90deg);
 }
-/* Reduced motion: the chevron takes its quarter turn with no travel, as glass's
-   own disclosure carets do (`transition-disclosure`, a utility glass still
-   stills); the row's region carries the change. glass 11.1.1 no longer stills
-   this rule. */
+/* Reduced motion: the chevron does not turn; its two faces cross-fade, as
+   glass's own disclosure chevrons do from 11.1.2 (a turn is a spin, and a turn
+   at once is a cut). */
 @media (prefers-reduced-motion: reduce) {
-    .disclosure-chevron {
+    .disclosure-chevron,
+    [data-state="open"] > .disclosure-chevron {
+        transform: none;
         transition: none;
+    }
+    .disclosure-chevron > [data-face] {
+        transition: opacity var(--duration-control, 120ms) var(--ease-standard, ease);
+    }
+    [data-state="open"] > .disclosure-chevron > [data-face="rest"] {
+        opacity: 0;
+    }
+    [data-state="open"] > .disclosure-chevron > [data-face="turned"] {
+        opacity: 1;
     }
 }
 

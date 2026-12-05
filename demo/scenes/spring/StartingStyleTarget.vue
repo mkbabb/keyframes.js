@@ -86,7 +86,10 @@
                     <div class="flex items-center justify-start gap-2">
                         <CollapsibleTrigger as-child>
                             <Button emphasis="quiet" size="sm" class="artifact-trigger button-text-flush">
-                                <ChevronRight class="disclosure-chevron size-4" aria-hidden="true" />
+                                <span class="disclosure-chevron" aria-hidden="true">
+                                    <ChevronRight class="size-4" data-face="rest" />
+                                    <ChevronDown class="size-4" data-face="turned" />
+                                </span>
                                 <span :id="labelId" class="whitespace-nowrap">compileToEntry() CSS</span>
                             </Button>
                         </CollapsibleTrigger>
@@ -210,7 +213,7 @@ export const ENTRY_CONTRACT = {
 <script setup lang="ts">
 import { formatMs, formatNumber } from "@utils/formatNumber";
 import { computed, inject, ref, useId } from "vue";
-import { ChevronRight } from "@lucide/vue";
+import { ChevronDown, ChevronRight } from "@lucide/vue";
 // KF-KE-53's sweep at this file: subpaths where glass publishes one; Alert and
 // Skeleton ship on the root entry only (glass 10.1.0 `exports` has no subpath
 // for either).
