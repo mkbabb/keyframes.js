@@ -596,6 +596,10 @@ spring.play((value, velocity) => {
     element.style.transform = `translateX(${value * 100}px)`;
 });
 spring.target = 0.5;
+// Take over a run another driver had: seat the spring where the body is, at
+// its speed. A playing spring keeps its loop, so the next frame steps on.
+spring.seat(0.3, -2);
+spring.velocity; // => -2
 spring.stop();
 
 // The time-based surface (Motion's idiom): perceptual duration + bounce
@@ -606,7 +610,7 @@ const bouncy = SpringProgress.fromDuration({
 bouncy.settled; // => true
 ```
 
-Options: `response` (oscillation period in seconds, default 0.5), `dampingFraction` (ζ — `1` critically damped, `< 1` rings, `> 1` overdamped; default 0.86), `initial`, `initialVelocity` (units/s), `settleThreshold` / `velocitySettleThreshold` (default `1e-3`), `respectReducedMotion`. Reads: `.value`, `.velocity`, `.target`, `.settled`; plus `subscribe(fn)` → unsubscribe, `reset(value?, velocity?)`, `snap()`, `dispose()`. `SpringProgress.fromDuration({ visualDuration | duration, bounce })` maps `response = visualDuration`, `dampingFraction = 1 − bounce`.
+Options: `response` (oscillation period in seconds, default 0.5), `dampingFraction` (ζ — `1` critically damped, `< 1` rings, `> 1` overdamped; default 0.86), `initial`, `initialVelocity` (units/s), `settleThreshold` / `velocitySettleThreshold` (default `1e-3`), `respectReducedMotion`. Reads: `.value`, `.velocity`, `.target`, `.settled`; plus `subscribe(fn)` → unsubscribe, `seat(value, velocity?)` (re-seat a run toward the same target without stopping the loop), `reset(value?, velocity?)` (value and target both set to `value`, loop stopped), `snap()`, `dispose()`. `SpringProgress.fromDuration({ visualDuration | duration, bounce })` maps `response = visualDuration`, `dampingFraction = 1 − bounce`.
 
 ### `springLinearStops` & `springTimingFunction`
 

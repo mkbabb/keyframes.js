@@ -3,22 +3,16 @@ import {
     withReducedMotion,
 } from "../../internal/reduced-motion";
 import { RAFPlayback } from "../playback";
-// The spring family's shared option/subscriber types + the canonical
-// DEFAULT_SPRING_RESPONSE live in `./types` (the ring-break, R.W1) — read from
-// there rather than re-declared here, so duration.ts/reseat.ts no longer import
-// back through the class module. The barrel re-exports these from `./types`
-// directly; this module only consumes them.
+// The shared option/subscriber types live in `./types` (the ring-break), so
+// duration.ts/reseat.ts never import back through this class module.
 import { defaultSpringOptions } from "./types";
 import type {
     SpringProgressOptions,
     SpringSubscriber,
     SpringFrameCallback,
 } from "./types";
-// S.B5 — the MANAGED-PLAYBACK loop (`.play()`/`.stop()` rAF ownership) is a set
-// of FREE FUNCTIONS in the colocated `./managed-play` module, driving this
-// stepper through the `SpringPlayback` structural contract (declared in `./types`
-// so this edge stays one-directional — no import cycle). `.play`/`.stop` below
-// are thin delegates; `set target`'s auto-resume reaches `springStartLoop`.
+// The managed rAF loop lives in `./managed-play` as free functions over the
+// `SpringPlayback` contract (no import cycle); `.play`/`.stop` delegate to it.
 import { springPlay, springStartLoop, springStop } from "./managed-play";
 // The spring-from-duration surface (`{ visualDuration | duration, bounce }`) and
 // its `(response, dampingFraction)` translation live in the colocated
@@ -27,11 +21,8 @@ import {
     durationToSpringOptions,
     type SpringDurationOptions,
 } from "./solver/duration";
-// The SoA multi-channel lane subsystem (L.W7 §S2 vector sugar) lives in the
-// colocated `./vector` module (R.W2b carve); `SpringProgress` holds at most one
-// `SpringVectorLanes` (lazily armed on the first `setTargets`) and delegates its
-// `setTargets`/`tickVector`/`values`/`velocities` surface to it — the scalar hot
-// path never touches a lane buffer.
+// The SoA lanes live in `./vector`: one `SpringVectorLanes`, armed on the first
+// `setTargets`, takes the vector surface; the scalar path never touches it.
 import type { SpringVectorLanes } from "./solver/vector";
 import {
     armVectorLanes,
@@ -39,11 +30,8 @@ import {
     vectorValues,
     vectorVelocities,
 } from "./vector-surface";
-// The shared closed-form analytic kernel (R.W2c §spring `solver.ts`, the dep-free
-// leaf) — the scalar `evaluateAt` consumes it; the vector lanes inline it hoisted.
-// Read the closed-form kernel directly. Importing the solver barrel here would
-// route back through `sample.ts`/`reseat.ts`, both of which construct a
-// SpringProgress, recreating a runtime cycle in the spring family.
+// The closed-form kernel, read directly: the solver barrel routes back through
+// `sample.ts`/`reseat.ts`, which construct a SpringProgress (a runtime cycle).
 import { solveDampedHarmonic } from "./solver/solver";
 
 /**
@@ -308,12 +296,8 @@ export class SpringProgress {
     /**
      * Analytic step. Updates `currentValue` + `currentVelocity` to
      * `(x(t), v(t))` of the underlying second-order system, with
-     * `x(0) = originValue - targetValue`, `v(0) = originVelocity`.
-     *
-     * Cases:
-     *   underdamped:   x(t) = e^(-ζω t) [A cos(ω_d t) + B sin(ω_d t)]
-     *   critical:      x(t) = e^(-ω t) [A + B t]
-     *   overdamped:    x(t) = A e^(r₁ t) + B e^(r₂ t)
+     * `x(0) = originValue - targetValue`, `v(0) = originVelocity`; the regime
+     * split is the shared kernel's (`./solver/solver`).
      */
     private evaluateAt(t: number): void {
         // K.W11 PHYS-E — amplitude scaling under reduced motion. The spring
@@ -383,6 +367,20 @@ export class SpringProgress {
     /** Immediately set value = target, zero velocity. */
     snap(): void {
         this._snapSettled();
+    }
+
+    /**
+     * Seat the spring at `value`, moving at `velocity` units/s, toward its
+     * target, as a target change re-seats it (a run taken over from another
+     * driver). A playing spring keeps its loop, so the next frame steps on from
+     * the seat (`reset` stops it). Under reduced motion it lands on the target.
+     */
+    seat(value: number, velocity = 0): void {
+        if (this.disposed) return;
+        this.currentValue = value;
+        this.currentVelocity = velocity;
+        this.reseatTarget(this.targetValue);
+        if (!this.isSettled) this.emit();
     }
 
     /** Reset position + velocity to a specified value (default 0). */
