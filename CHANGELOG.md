@@ -3,6 +3,17 @@
 <!-- CONVENTION: entries follow the 5.0.0 format — consumer-facing Breaking/Minor/Patch sections,
      no internal wave codes (Wn, Band X, Tranche Y). Keep planning language in docs/tranches/. -->
 
+## 6.7.0
+
+### Minor Changes (additive)
+
+- **`SpringProgress.seat(value, velocity)`: take over a run without a stall.** A spring already follows a moving target: `play(onFrame)` owns the frame loop, and each `target` change re-seats the curve from the current position and velocity. `seat` re-seats it at a position and speed you give, toward the same target, for a run taken over from another driver or a run whose speed you change mid-flight. A playing spring keeps its loop, so its next frame steps on from the seat. `reset(value, velocity)` stops the loop and moves the target to `value`, and the frame that re-arms the loop paints the start, so a spring seated that way stood still for a frame at full speed. A spring at rest with a `play()` callback starts its loop from the seat; under an active reduced-motion query with `respectReducedMotion`, `seat` lands on the target, as a target change does.
+
+### Patch Changes
+
+- **Overdamped springs keep full precision near critical damping.** Above `dampingFraction` 1 the curve was summed from two large, nearly equal parts, so close to 1 it lost about half its digits: one rounding error above 1 (`1.0000000000000002`), `springKeyframes(...).at(t)`, `SpringProgress` and the keyframes read positions and speeds up to about 4e-9 of the motion's scale off the true curve, and `settleTime` sat up to about 1e-9 s off the critical spring's. The curve is now written so nothing cancels, with `Math.expm1` while the two parts are close. From one rounding error above 1 to `dampingFraction` 4, positions and speeds agree with an exact reference to a few rounding errors of the motion's scale, and `settleTime` one rounding error above 1 matches the critical spring's to within 1e-15 s. No curve moves by more than those few parts in a billion.
+- **`RAFPlayback.drive`: one frame steps at most one 30 Hz frame.** Each frame stepped a driven stepper by the whole time since the frame before, so after a long task, or a hidden tab coming back, `SpringProgress.play()`, `SmoothProgress.play()` and a `Draggable` fling moved by the whole gap in one frame: a spring 500 ms from rest jumped to rest. The step is now held to 33.3 ms, with nothing carried from frame to frame. A page that paints at 30 Hz or faster keeps the wall clock; a lone long frame moves the motion 33.3 ms and delays the rest by what it overran. Timing changes only across a frame longer than 33.3 ms.
+
 ## 6.6.1
 
 ### Patch Changes
