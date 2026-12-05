@@ -23,6 +23,14 @@ export interface RAFPlaybackOptions {
 }
 
 /**
+ * The most one frame of {@link RAFPlayback.drive} may step: one 30 Hz frame.
+ * A page that paints at 30 Hz or faster keeps the wall clock; a longer frame
+ * (a long task, a tab coming back) moves the motion this far and delays the
+ * rest, so it never lands as one large step.
+ */
+const MAX_DRIVE_STEP_MS = 1000 / 30;
+
+/**
  * A dt-driven stepper the {@link RAFPlayback.drive} loop can own:
  * `SmoothProgress` and `SpringProgress` implement it directly. The driver
  * steps `tickDt(dt)` once per frame until `settled` flips true.
@@ -233,6 +241,9 @@ export class RAFPlayback {
      * settles, invoking `onFrame` after each step. Idempotent — a call
      * while the loop is already running is a no-op, so consumers re-arm
      * freely on every target re-seat. The loop auto-stops on settle.
+     *
+     * Each step is the time since the frame before, held to one 30 Hz frame
+     * ({@link MAX_DRIVE_STEP_MS}); nothing is carried from frame to frame.
      */
     drive = (tickable: Tickable, onFrame?: () => void): void => {
         if (this._rafId !== null) return;
@@ -242,9 +253,13 @@ export class RAFPlayback {
         // runs from that frame's time. A nominal 16.667 ms first step moved the
         // stepper a sixtieth of a second ahead in the frame it was asked to
         // move (8 ms ahead at 120 Hz, with no ease-in), and a long first frame
-        // then landed its whole length in the next step.
+        // then landed its whole length in the next step. A long frame later on
+        // (a long task, a hidden tab coming back) moved the stepper by its
+        // whole length in one step: a spring 500 ms behind jumped to rest.
         this._run((now) => {
-            const dt = first ? 0 : now - this._lastFrameT;
+            const dt = first
+                ? 0
+                : Math.min(Math.max(0, now - this._lastFrameT), MAX_DRIVE_STEP_MS);
             first = false;
             this._lastFrameT = now;
             tickable.tickDt(dt);
