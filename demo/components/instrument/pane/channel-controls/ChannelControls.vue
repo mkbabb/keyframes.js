@@ -318,6 +318,8 @@ const renderTimeline = (): VNode | null => {
             // ~220 px imported, at 1440). The ribbon now follows the last row,
             // as on the Controls surface; the pane still ends on the stage's
             // foot (KF-C10-10), with the left-over block under the transport.
+            // Under reduced motion glass's own rule for `animate-in` (11.1.2
+            // on) fades it in where it rests, over at most 150 ms.
             class: "animate-in fade-in slide-in-from-right-2 duration-fast",
         },
         // FIFTY-FOURTH C — the timeline is the channel: it is handed the

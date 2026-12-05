@@ -56,9 +56,12 @@
    wash. N-1 (X.KF.W13.e) — the "accent border" this comment promised, its
    hover declaration and its transition entry are all DELETED: there is no
    border box on a glass `.button` to paint (`.button { border: 0 }`). X-DS pass 1 (KF-P1-10): the tinted glow and the
-   1px rise are DELETED, so the 12% wash is the whole hover. */
+   1px rise are DELETED, so the 12% wash is the whole hover. The pressed ink
+   fades with the plate: it cut to the accent while the arrow still stood. */
 .btn-playback {
-    transition: background var(--duration-fast, 150ms) var(--ease-standard);
+    transition:
+        background var(--duration-fast, 150ms) var(--ease-standard),
+        color var(--duration-fast, 150ms) var(--ease-standard);
 }
 .btn-playback:hover {
     background: color-mix(in srgb, var(--color-progress) 12%, transparent);
@@ -139,9 +142,56 @@
     opacity: 0;
     transform: scale(0.6);
 }
+/* Reduced motion: the two glyphs cross-fade in place, at their size (it was a
+   cut while glass's reduced-motion rule stilled this transition). */
 @media (prefers-reduced-motion: reduce) {
     .preview-eye__glyph {
-        transition: none;
+        transition-property: opacity;
+    }
+    [data-preview="shown"] .preview-eye__glyphs [data-glyph="eye-off"],
+    [data-preview="hidden"] .preview-eye__glyphs [data-glyph="eye"] {
+        transform: none;
+    }
+}
+
+/* Reverse's arrow flips with its pressed state: it narrows to a line, then
+   widens mirrored. Under reduced motion it does not turn: the arrow and its
+   mirror, stacked in one cell, swap by opacity in place, one at a time, as the
+   flip shows one arrow at a time (both at once would draw the two-way arrow,
+   which means "alternate" in the pane). One clock drives the pair: the arrow
+   holds its first half and the mirror its second, so the swap spreads over
+   the whole clock, and a press undone mid-way turns that one clock back from
+   where it stands. The flip is a utility transition, which glass's
+   `reduced-motion` layer stills to a cut; that layer outranks `utilities`,
+   and these rules sit in no layer. */
+@property --reverse-turn {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+.reverse-glyphs {
+    display: grid;
+}
+.reverse-glyphs > * {
+    grid-area: 1 / 1;
+}
+.reverse-glyphs [data-glyph="mirrored"] {
+    scale: -1 1;
+    opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .reverse-glyphs {
+        transition: --reverse-turn var(--duration-fast) linear;
+    }
+    [aria-pressed="true"] .reverse-glyphs {
+        --reverse-turn: 1;
+    }
+    .reverse-glyphs [data-glyph="flip"] {
+        scale: none;
+        opacity: clamp(0, 1 - 2 * var(--reverse-turn), 1);
+    }
+    .reverse-glyphs [data-glyph="mirrored"] {
+        opacity: clamp(0, 2 * var(--reverse-turn) - 1, 1);
     }
 }
 

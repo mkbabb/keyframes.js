@@ -322,20 +322,9 @@
    compositor hint above). */
 
 @media (prefers-reduced-motion: reduce) {
-    /* D-14/L-D4 — the dead `.square-tether { transition: none }` rule stood
-       HERE and enforced nothing: this file is `scoped` on SquareScene.vue and
-       the parent scope id never reaches a FOUR-ROOT fragment child, so the
-       selector could not match the element SquareInstrument draws (vue 3.5.35
-       `filterSingleRoot`/`setScopeId`). LAW A census before the delete: two
-       listed PRM sites for one tether, exactly ONE of them live — the
-       colocated rule the sub-unit owns (SquareInstrument.vue's own PRM block),
-       which is untouched and remains the single enforcement. This file's own
-       handover comment (":32-34") states the intent this rule violated. */
-    .demo-box,
-    .demo-box:hover,
-    .demo-box--dragging {
-        transition: none;
-    }
+    /* The hairline's colour and the tether's and legend's fades
+       (SquareInstrument) keep their clocks under reduced motion: they are
+       colour and opacity, not travel. */
     /* PRM — drop the grab-pulse entry transition (the ring is decorative; the
        box still banks + captures, only the expanding pulse is suppressed). */
     .demo-box--dragging::before {

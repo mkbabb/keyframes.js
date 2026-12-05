@@ -187,9 +187,13 @@
    frame. Without the forward fill each row leaves its layer the frame it lands,
    inside its own motion, and removing the class changes no pixel. */
 .seq-stage.is-powering-on .seq-row {
-    /* LAST-TEN KF-26 — a panel-scale entrance on glass's panel spring, not a
-       private 420 ms curve. */
-    animation: seq-lane-drop var(--duration-fast, 200ms) var(--spring-panel) backwards;
+    /* LAST-TEN KF-26 — a panel-scale entrance, not a private 420 ms curve.
+       0.2 s on glass's ease-out: the panel spring played over this length ran
+       2.25 times as fast on glass 11.1.1 and 3.35 times from 11.1.2, where each
+       spring easing holds its spring to its end; on its own clock (0.67 s) the
+       drop would slow. This bezier keeps the drop's length and its path to
+       within 0.18 (glass's dock-frames note). */
+    animation: seq-lane-drop var(--duration-fast, 200ms) var(--ease-out) backwards;
     animation-delay: calc(var(--row-index, 0) * 20ms);
 }
 @keyframes seq-lane-drop {

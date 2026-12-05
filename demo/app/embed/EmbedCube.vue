@@ -25,7 +25,7 @@
             data-orbit-stage
             :data-skin="skin"
         >
-            <div ref="groundEl" class="embed-cube-ground" :class="{ 'embed-cube-ground--away': groundAway }" aria-hidden="true">
+            <div class="embed-cube-ground" :class="{ 'embed-cube-ground--away': groundAway }" aria-hidden="true">
                 <div ref="sheetEl" class="embed-cube-sheet">
                     <div class="embed-cube-paper grid-background"></div>
                     <div class="embed-cube-axis stage-field-x"></div>
@@ -115,7 +115,6 @@ const oneVeiled = ref(false);
 const pairVeiled = ref(false);
 /** The app's paper leaves under the pair (which brings its own table). */
 const groundAway = ref(count.value === 2);
-const groundEl = useTemplateRef<HTMLElement>("groundEl");
 const arrival = shallowRef<StageDie | null>(null);
 let pairPainted: (() => void) | null = null;
 const onPairShown = () => {
@@ -182,11 +181,11 @@ let wanted: 1 | 2 | null = null;
 
 /**
  * Reduced motion's swap: the side coming rises from nothing as the side going
- * and the paper (when it goes) fall away, together, over FADE_MS. The fades
- * are Web Animations: a reduced-motion reset that zeroes every CSS transition
- * (the design system has one) would make them cuts, and a fade is the motion
- * reduced motion keeps. The classes take the end values beneath them; the
- * returned drop removes the animations once the side gone is hidden.
+ * falls away, together, over FADE_MS, and the paper (when it goes) fades on
+ * its own transition (`.embed-cube-ground`). The two sides' fades are Web
+ * Animations so the swap can wait on them; the classes take the end values
+ * beneath them, and the returned drop removes the animations once the side
+ * gone is hidden.
  */
 const crossFade = async (toPair: boolean) => {
     const one = (cubeTargetRef.value as { $el?: Element } | null)?.$el;
@@ -195,7 +194,7 @@ const crossFade = async (toPair: boolean) => {
         el && typeof el.animate === "function"
             ? el.animate([{ opacity: from }, { opacity: to }], { duration: FADE_MS, easing: "ease-in-out", fill: "forwards" })
             : null;
-    const runs = [fadeRun(toPair ? pair : one, 0, 1), fadeRun(toPair ? one : pair, 1, 0), fadeRun(groundEl.value, toPair ? 1 : 0, toPair ? 0 : 1)];
+    const runs = [fadeRun(toPair ? pair : one, 0, 1), fadeRun(toPair ? one : pair, 1, 0)];
     pairVeiled.value = !toPair;
     oneVeiled.value = toPair;
     groundAway.value = toPair;

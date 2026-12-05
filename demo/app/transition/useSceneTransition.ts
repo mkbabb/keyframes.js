@@ -2,6 +2,7 @@ import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
 import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
+import { surfacesLeft } from "@utils/surfacesLeft";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -201,39 +202,29 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
  * KFA-26 / KFA-201 — no overlay that is mid-exit rides into the old-state
  * capture. A pick closes its Select in the same event that asks for the
  * switch; one frame later the closing content carries reka's
- * `data-state="closed"` and starts its exit animation.
+ * `data-state="closed"` and is leaving.
  *
- * LAST-TEN KF-16 — that exit now PLAYS OUT, and the swap waits for it. It
- * used to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
+ * LAST-TEN KF-16 — that exit PLAYS OUT, and the swap waits for it. It used
+ * to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
  * KF-P4), which removed the list at full opacity in the frame the swap began:
- * the one pick on the site whose list did not fade. The exit is glass's short
- * close (its `--duration-control`-class reveal-out), and the destination
- * chunk resolves beside it (`Promise.allSettled` in `runSceneSwitch`), so the
- * wait is the list's own fade and no more. An infinite animation is not an
- * exit and is left alone; a paused one cannot hold the swap (it is finished).
+ * the one pick on the site whose list did not fade. The wait is glass's own
+ * word that the leave is over (`leave-finished`, glass 11.1.1), where it used
+ * to read the exit's animations, and the destination chunk resolves beside it
+ * (`Promise.allSettled` in `runSceneSwitch`), so the wait is the list's own
+ * fade and no more.
  *
- * FORTY-SIXTH A ("the press waits") — only a closing overlay's exit holds the
- * swap: a list, a menu or a dialog (`OVERLAY`). The test was any animation
- * under `[data-state="closed"]`, and every dock seat is a tooltip's trigger,
- * which reka marks `data-state="closed"` while its tooltip is shut, so the
- * pressed seat's own press and hover transitions held every press 150 to
- * 340 ms before the swap began (served, 1440 and 390, 1x). A tooltip closing
- * on the press is not waited for either: the lateral swap does not draw the
- * old page, so its fade runs on in the live page.
+ * FORTY-SIXTH A ("the press waits") — only a closing overlay's leave holds
+ * the swap: a list, a menu or a dialog (`OVERLAY`). Every dock seat is a
+ * tooltip's trigger, and a tooltip closing on the press is not waited for:
+ * the lateral swap does not draw the old page, so its fade runs on in the
+ * live page. (The test used to be any animation under `[data-state="closed"]`,
+ * which caught the pressed seat's own press and hover transitions and held
+ * every press 150 to 340 ms before the swap began; served, 1440 and 390, 1x.)
  */
 const OVERLAY = '[role="listbox"], [role="menu"], [role="dialog"]';
 
 async function settleClosingOverlays(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const exits: Promise<unknown>[] = [];
-    for (const a of document.getAnimations()) {
-        const target = (a.effect as KeyframeEffect | null)?.target;
-        const closing = target instanceof Element ? target.closest('[data-state="closed"]') : null;
-        if (closing?.matches(OVERLAY) && a.effect?.getComputedTiming().endTime !== Infinity) {
-            if (a.playState === "paused") a.finish();
-            else exits.push(a.finished.catch(() => undefined));
-        }
-    }
-    await Promise.all(exits);
+    await surfacesLeft(OVERLAY);
     await nextTick();
 }

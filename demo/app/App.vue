@@ -536,6 +536,12 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
 :global(:root:active-view-transition-type(kf-page)) {
     --vt-duration: var(--route-lateral-clock);
     --vt-ease: var(--route-lateral-spring);
+    /* The swap's fades, delays and the fold's trade (dock-swap.css,
+       page-swap.css) keep the length the lateral clock had on glass 11.1.1:
+       from 11.1.2 that clock runs the dock spring to its end (0.43 s), and a
+       trade read off it would begin only after the glide's middle. The glides
+       keep `--vt-duration`. */
+    --kf-swap-clock: calc(0.21s * var(--motion-tempo));
 }
 /* FORTY-SIXTH A (reduced motion is a fade, never a cut) — under reduced
    motion a swap is one fade of the page (useSceneTransition), so nothing in

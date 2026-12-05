@@ -155,8 +155,8 @@ const veils = new WeakMap<HTMLElement, Animation>();
  *  lays out, so its change lands unseen at the turn and nothing changes
  *  between two frames (content of two sizes goes out, then in). `hold` keeps
  *  it where it stood through the out; `release` lets it go to its new place.
- *  Web Animations, since glass's reduced-motion rule zeroes every CSS
- *  transition. A fade already running turns round from where it is. */
+ *  Web Animations, so the release can wait on the out. A fade already running
+ *  turns round from where it is. */
 function fadeThrough(el: HTMLElement, hold: () => void, release: () => void): void {
     const shown = Number(getComputedStyle(el).opacity);
     veils.get(el)?.cancel();
@@ -166,6 +166,7 @@ function fadeThrough(el: HTMLElement, hold: () => void, release: () => void): vo
         const up = el.animate([{ opacity: from }, { opacity: 1 }], {
             duration: Math.max(1, IN_MS * (1 - from)),
             easing: "ease-out",
+            fill: "backwards",
         });
         veils.set(el, up);
         up.finished.then(
@@ -181,7 +182,7 @@ function fadeThrough(el: HTMLElement, hold: () => void, release: () => void): vo
         return;
     }
     hold();
-    const down = el.animate([{ opacity: shown }, { opacity: 0 }], { duration: OUT_MS, easing: "ease-in", fill: "forwards" });
+    const down = el.animate([{ opacity: shown }, { opacity: 0 }], { duration: OUT_MS, easing: "ease-in", fill: "both" });
     veils.set(el, down);
     down.finished.then(
         () => {
@@ -259,7 +260,7 @@ function walkOnChange(
                     g,
                     () => {
                         const at = { paddingBlockEnd: `${was}px` };
-                        keep = walk = c.animate?.([at, at], { duration: OUT_MS, fill: "forwards" }) ?? null;
+                        keep = walk = c.animate?.([at, at], { duration: OUT_MS, fill: "both" }) ?? null;
                     },
                     () => {
                         keep?.cancel();
@@ -269,12 +270,16 @@ function walkOnChange(
                 return;
             }
             const frames = [{ paddingBlockEnd: `${was}px` }, { paddingBlockEnd: `${to}px` }];
+            // Filled backwards: started in the frame the sheet arrives, the walk
+            // can take a start time a little after the next frame's (Chromium,
+            // on a loaded machine), and with no fill that frame laid the card
+            // out at its new band whole, then took it back.
             let next: Animation;
             try {
-                next = c.animate(frames, { duration: spring.duration, easing: spring.easing || "ease-out" });
+                next = c.animate(frames, { duration: spring.duration, easing: spring.easing || "ease-out", fill: "backwards" });
             } catch {
                 // A curve this engine cannot read (a `linear()` token on an older one).
-                next = c.animate(frames, { duration: spring.duration, easing: "ease-out" });
+                next = c.animate(frames, { duration: spring.duration, easing: "ease-out", fill: "backwards" });
             }
             walk = next;
             next.finished.then(

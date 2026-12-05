@@ -86,7 +86,10 @@
                     <div class="flex items-center justify-start gap-2">
                         <CollapsibleTrigger as-child>
                             <Button emphasis="quiet" size="sm" class="artifact-trigger button-text-flush">
-                                <ChevronRight class="disclosure-chevron size-4" aria-hidden="true" />
+                                <span class="disclosure-chevron" aria-hidden="true">
+                                    <ChevronRight class="size-4" data-face="rest" />
+                                    <ChevronDown class="size-4" data-face="turned" />
+                                </span>
                                 <span :id="labelId" class="whitespace-nowrap">compileToEntry() CSS</span>
                             </Button>
                         </CollapsibleTrigger>
@@ -210,7 +213,7 @@ export const ENTRY_CONTRACT = {
 <script setup lang="ts">
 import { formatMs, formatNumber } from "@utils/formatNumber";
 import { computed, inject, ref, useId } from "vue";
-import { ChevronRight } from "@lucide/vue";
+import { ChevronDown, ChevronRight } from "@lucide/vue";
 // KF-KE-53's sweep at this file: subpaths where glass publishes one; Alert and
 // Skeleton ship on the root entry only (glass 10.1.0 `exports` has no subpath
 // for either).
@@ -424,12 +427,21 @@ const artifactTokens = computed(() =>
     }
 }
 
-/* KF-SST-13 — the local PRM block is DELETED, and this is why: glass's unlayered
-   `*:not([data-allow-motion]) { … !important }` beats any normal-weight local
-   rule, the rendered outcome is already right (transform is absent from its
-   allow-list, so it snaps), and the one lever that would let a local rule win —
-   `data-allow-motion` — opts the element OUT of the house kill switch. PRM here
-   is the producer's, deliberately. */
+/* Reduced motion: the card fades in and out where it rests, at its size, on
+   the compiled timing. (KF-SST-13 had left this to glass's reduced-motion
+   rule; glass 11.1.1 stills only its own motion, so this rule keeps the card
+   from travelling.) */
+@media (prefers-reduced-motion: reduce) {
+    .discrete-card,
+    .discrete-card.is-open {
+        transform: none;
+    }
+    @starting-style {
+        .discrete-card.is-open {
+            transform: none;
+        }
+    }
+}
 
 /* X-DS pass 15 — the chevron's turn is the shared `.disclosure-chevron` idiom
    (design-idioms.css), read by the spring field's row too. */

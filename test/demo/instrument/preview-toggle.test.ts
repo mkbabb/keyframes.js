@@ -12,8 +12,8 @@
  *     flow — no out-of-flow eye remains on the
  *     preview; hidden keeps the preview's box (visibility, never display / v-if);
  * (4) the hide/show is a cross-fade + scale on the engine's own spring
- *     (`springTimingFunction(...).css`), and reduced motion drops the
- *     transition (instant);
+ *     (`springTimingFunction(...).css`), and reduced motion keeps the fade
+ *     and drops the travel (no scale, the row's height changes unanimated);
  * (5) behaviour: the wrapper carries the state and keeps the slotted preview
  *     mounted while hidden; it renders no control of its own (the press is the
  *     ribbon's, asserted in playback-ribbon-contract "OA-10").
@@ -109,14 +109,20 @@ describe("OA-61 · KF-P1-01 — one seated eye toggle for the ball preview", () 
         expect(ribbon).not.toMatch(/position:\s*absolute/);
     });
 
-    it("(4) cross-fade + scale on the engine's spring; reduced motion is instant", () => {
+    it("(4) cross-fade + scale on the engine's spring; reduced motion fades with no travel", () => {
         const src = read(TOGGLE);
         expect(src).toMatch(/springTimingFunction\([^)]*\)\.css/);
         expect(src).toMatch(/opacity var\(--preview-toggle-ms\) var\(--preview-ease\)/);
         expect(src).toMatch(/transform var\(--preview-toggle-ms\) var\(--preview-ease\)/);
         expect(src).toMatch(/transform:\s*scale\(/);
         const prm = src.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)![1]!;
-        expect(prm).toMatch(/transition:\s*none/);
+        // The body fades (opacity is a transitioned property)...
+        expect(prm).toMatch(/\.preview-toggle__body\s*\{[^}]*transition:\s*opacity\s/);
+        // ...and nothing travels: no transform or row-height leg runs, and the
+        // hidden body keeps its size.
+        expect(prm).not.toMatch(/transition:[^;]*\btransform\b/);
+        expect(prm).not.toMatch(/grid-template-rows\s+var\(/);
+        expect(prm).toMatch(/\[data-state="hidden"\] \.preview-toggle__body\s*\{[^}]*transform:\s*none/);
     });
 
     it("(5) the wrapper carries the state, keeps the preview mounted while hidden, and renders no control", async () => {

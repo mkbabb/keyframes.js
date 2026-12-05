@@ -212,10 +212,12 @@
         <!-- An upright phone's sheet truly closes: it is there only while the
              controls are open (the transport dock's Controls seat opens it),
              so the stage holds the screen at rest. It arrives and leaves by a
-             fade on the site's own clock (`fadeSheet`, `sheetLeaving`): on
-             its way out the plate fades where it stands, and glass closes the
-             dialog only once it is at opacity 0, so glass's drop to its chrome
-             floor and its removal are never seen. A short landscape phone
+             fade on the site's own clock (`fadeSheet`, `sheetLeaving`; under
+             reduced motion it arrives by glass's own fade): on
+             its way out the plate and glass's frost under it fade where they
+             stand, and glass closes the dialog only once they are at opacity
+             0, so glass's drop to its chrome floor and its removal are never
+             seen. A short landscape phone
              keeps the side rail, always shown. -->
         <!-- KF-SKEL-9 — the `controls-drawer--stage-*` emission is DELETED (the
              decision is the emitter's, taken whole in `AnimationControlsGroup`;
@@ -570,9 +572,9 @@ const shownControlHosts = computed(() => (hostShown.value ? selectedControlHosts
 // (`controls-pane--awaiting`), or a landscape phone's whole side sheet
 // (`data-awaiting`: its frosted plate is the pane's frame there). In the frame the host mounts it fades in whole,
 // frame and controls together, over glass's entrance clock (200 ms,
-// ease-out). An animation of its own (WAAPI), not a CSS one: glass's
-// reduced-motion reset shortens every CSS animation to 0.01 ms, and reduced
-// motion is a fade, never a cut.
+// ease-out). A Web Animation on whichever element is the pane's frame in that
+// frame (the pane body, or the portalled side sheet); it runs the same under
+// reduced motion, a fade, never a cut.
 const awaiting = computed(() => !hostShown.value);
 watch(
     hostShown,
@@ -714,12 +716,16 @@ const sheetStyle = computed(() =>
 // a null or a flick onto 0 reads as peek.
 const atFull = shallowRef(false);
 // An upright phone's sheet arrives and leaves by a fade on the site's own
-// clock. On its way out, the dialog stays open at the rung it stood on while
-// the plate fades; once the fade has run, glass closes it, unseen. (glass's own
-// exit fade ended, with no fill, before its spring exit did, so the plate
-// showed again at the chrome floor and was then removed in one frame.) The
-// fade is a Web Animation: glass's reduced-motion rule zeroes every CSS
-// transition, and reduced motion asks for a short fade, never a cut.
+// clock (arriving, it fades in as glass's detent sheet rises into place). On
+// its way out, the dialog stays open at the rung it stood on while the plate
+// fades where it stands; once the fade has run, glass closes it, unseen
+// (glass's own exit slides a sheet with detents off on its spring). The fade
+// is a Web Animation: it turns round from the opacity it has, and the close
+// waits on it. It runs on glass's `--sheet-fade` on the sheet's root, which
+// the plate and glass's frost under it both paint at (glass 11.1.4), so the
+// two never part. Reduced motion leaves by the same fade, shorter, and arrives
+// by glass's own: there glass fades a sheet with detents in where it stands,
+// the plate and its frost on one clock.
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const SHEET_IN_MS = 200;
 const SHEET_OUT_MS = 180;
@@ -729,33 +735,40 @@ const sheetFading = shallowRef(false);
 // mounts the pane and can run long), so its whole fade is seen.
 const sheetArriving = shallowRef(false);
 let sheetFade: Animation | null = null;
+const cancelFade = (): void => {
+    sheetFade?.cancel();
+    sheetFade = null;
+};
 /** The plate's opacity as it reads now (null when there is no plate). */
 const sheetOpacity = (): number | null => {
     const el = sheetEl();
     return el ? Number(getComputedStyle(el).opacity) : null;
 };
-/** Fade the plate from `from` to `to`; null when there is no plate. */
+/** Fade the plate and its frost from `from` to `to` (glass's `--sheet-fade`
+ *  on the sheet's root, the plate's parent); null when there is no plate. */
 const fadeSheet = (from: number, to: 0 | 1): Animation | null => {
     const el = sheetEl();
-    if (!el || typeof el.animate !== "function") return null;
-    sheetFade?.cancel();
+    const root = el?.parentElement?.closest<HTMLElement>('[data-slot="sheet"]');
+    if (!el || !root || typeof root.animate !== "function") return null;
+    cancelFade();
     const fallback = to === 1 ? "ease-out" : "ease-in";
     const token = getComputedStyle(el).getPropertyValue(`--${fallback}`).trim();
+    // Filled both ways: a fade started as the sheet arrives can take a start
+    // time a little after the next frame's (Chromium, on a loaded machine),
+    // and with no backward fill that frame painted the plate whole.
     const timing = (easing: string): KeyframeAnimationOptions => ({
         duration: reducedMotion.value ? SHEET_REDUCED_MS : to === 1 ? SHEET_IN_MS : SHEET_OUT_MS,
         easing,
-        fill: "forwards",
+        fill: "both",
     });
-    const frames = [{ opacity: from }, { opacity: to }];
-    let fade: Animation;
+    const frames = [{ "--sheet-fade": from }, { "--sheet-fade": to }];
     try {
-        fade = el.animate(frames, timing(token || fallback));
+        sheetFade = root.animate(frames, timing(token || fallback));
     } catch {
         // An easing this engine cannot read (a `linear()` token on an older one).
-        fade = el.animate(frames, timing(fallback));
+        sheetFade = root.animate(frames, timing(fallback));
     }
-    sheetFade = fade;
-    return fade;
+    return sheetFade;
 };
 const endFade = (): void => {
     // glass returns focus to the opener when the dialog closes on a focus
@@ -792,9 +805,7 @@ watch(
             sheetArriving.value = false;
             const fade = fadeSheet(from, 1);
             fade?.finished.then(() => {
-                if (sheetFade !== fade) return;
-                fade.cancel();
-                sheetFade = null;
+                if (sheetFade === fade) cancelFade();
             }, () => {});
         };
         // A plate still shown (on its way out) turns back from where it is.
@@ -802,6 +813,10 @@ watch(
             void nextTick(() => arrive(shown));
             return;
         }
+        // Under reduced motion glass's own fade brings a new plate in (a fade
+        // of the site's over it ended first, and the plate dipped back to
+        // glass's in its next frame).
+        if (reducedMotion.value) return;
         sheetArriving.value = true;
         void nextTick(() =>
             requestAnimationFrame(() =>
@@ -812,7 +827,7 @@ watch(
         );
     },
 );
-onBeforeUnmount(() => sheetFade?.cancel());
+onBeforeUnmount(cancelFade);
 const activeSnap = computed<number | null>({
     get: () =>
         !props.storedControls.isControlsPanelOpen && !sheetFading.value
@@ -1058,10 +1073,13 @@ watch(
     visibility: hidden;
 }
 /* The upright phone sheet (portalled, so unscoped): on its way out it holds
-   opacity 0 until glass removes it, and takes no press (the fade itself is the
-   wrapper's Web Animation). */
+   at 0 until glass removes it, and takes no press (the fade itself is the
+   wrapper's Web Animation). The hold is glass's `--sheet-fade` on the sheet's
+   root, so glass's frost under the plate holds with it. */
 .controls-drawer-content[data-side="bottom"][data-leaving] {
-    opacity: 0;
     pointer-events: none;
+}
+[data-slot="sheet"]:has(> .controls-drawer-content[data-side="bottom"][data-leaving]) {
+    --sheet-fade: 0;
 }
 </style>

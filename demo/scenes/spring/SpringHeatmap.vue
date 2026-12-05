@@ -28,7 +28,10 @@
                     class="button-text-flush"
                     data-figure-title
                 >
-                    <ChevronRight class="disclosure-chevron size-4" aria-hidden="true" />
+                    <span class="disclosure-chevron" aria-hidden="true">
+                        <ChevronRight class="size-4" data-face="rest" />
+                        <ChevronDown class="size-4" data-face="turned" />
+                    </span>
                     <span class="text-[length:var(--control-label)] leading-(--type-leading-small) text-foreground">Peak overshoot</span>
                 </Button>
             </CollapsibleTrigger>
@@ -319,7 +322,7 @@ const FIELD_LABEL =
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { ChevronRight } from "@lucide/vue";
+import { ChevronDown, ChevronRight } from "@lucide/vue";
 import { Button } from "@mkbabb/glass-ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@mkbabb/glass-ui/collapsible";
 import { NumericAnimation } from "@mkbabb/keyframes.js";

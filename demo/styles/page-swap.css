@@ -62,11 +62,11 @@
 }
 
 ::view-transition-old(.kf-page-part) {
-    animation: gl-vt-route-out calc(var(--vt-duration) * 0.45) var(--ease-out) both;
+    animation: gl-vt-route-out calc(var(--kf-swap-clock) * 0.45) var(--ease-out) both;
 }
 
 ::view-transition-new(.kf-page-part) {
-    animation: kf-page-part-in calc(var(--vt-duration) * 0.7) var(--ease-out) calc(var(--vt-duration) * 0.3) both;
+    animation: kf-page-part-in calc(var(--kf-swap-clock) * 0.7) var(--ease-out) calc(var(--kf-swap-clock) * 0.3) both;
 }
 
 @keyframes kf-page-part-in {

@@ -2,13 +2,15 @@ import { ref, watch, type Ref } from "vue";
 import { afterViewTransition, viewTransitionRunning } from "@utils/viewTransition";
 
 /**
- * FORTY-SIXTH E1 (J5, J6) — Home's wash leaves by a fade. Its renderer tears
- * down when it unmounts (glass's Aurora loses its WebGL context in its
- * `onBeforeUnmount`), so a `<Transition>` leave would fade a canvas already
- * blank: the wash went in one frame. It stays mounted through its fade instead
- * (an animation of the element's own opacity, from whatever it shows now) and
- * is unmounted when the fade has finished. Back on Home before then, the fade
- * is cancelled and the wash stays.
+ * FORTY-SIXTH E1 (J5, J6) — Home's wash leaves by a fade. It stays mounted
+ * through its fade (an animation of the element's own opacity, from whatever it
+ * shows now) and is unmounted when the fade has finished. Back on Home before
+ * then, the fade is cancelled and the same wash stays, its renderer live. (On
+ * glass 11.1.0 and 11.1.1 the renderer tore down at unmount, so a
+ * `<Transition>` leave faded a blank canvas; from 11.1.2 Aurora keeps its field
+ * drawn until its canvas has left the page. The fade stays this one: a
+ * `<Transition>` removes a leaving wash at once when Home comes back, and
+ * mounts a new renderer that fades in from clear.)
  *
  * FORTY-SIXTH A (K-1) — a wash that arrives with a page change mounts once
  * the swap has finished (`afterViewTransition`); its own entrance (HeroAurora)

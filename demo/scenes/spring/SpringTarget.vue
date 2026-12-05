@@ -1196,21 +1196,11 @@ const onKeydown = (e: KeyboardEvent) => {
    ⟨cmd⟩ `grep -rn derby-fade-in demo` → the declaration and the single
    `.derby-lanes` reference, both in this file, nothing else in either tree. */
 
+/* Reduced motion: no settle pulse. The overlay's opacity transition has no
+   entry here: it is a fade, and glass 11.1.1 stills only its own motion, so it
+   keeps its 220 ms under reduced motion too. */
 @media (prefers-reduced-motion: reduce) {
     .settle-pulse--fire {
-        animation: none;
-    }
-    /* D-3 / K-6 — this declaration is NOT redundant and is not deleted: the
-       installed a11y-overrides' universal PRM rule constrains `animation-
-       duration` and `iteration-count`, never `animation-name`, so removing the
-       local `none` would leave a 0.01ms pulse still firing its events. The
-       overlay's opacity TRANSITION has no entry here on purpose — that same
-       universal rule forces `transition-property: opacity … 0.1s !important`, so
-       any local declaration would be dead CSS, which is the very class this
-       packet is clearing out. (It is also the recorded PRM irony: the override
-       accidentally gives reduced-motion users a smoother exit than the default
-       path had, and that is a fact about the override, not about this file.) */
-    .derby-lanes {
         animation: none;
     }
 }

@@ -827,6 +827,10 @@ describe("OD19-K4 — Reverse and Preview are the ball track's own discs", () =>
         const pressed = reverseOf(seat.root)!;
         expect(pressed.getAttribute("aria-pressed")).toBe("true");
         expect(pressed.querySelector("svg")!.getAttribute("class")).toMatch(/scale-x-\[-1\]/);
+        // Its mirror stands under it, for reduced motion's swap by a fade
+        // (playback-idiom.css `.reverse-glyphs`).
+        const glyphs = [...pressed.querySelectorAll(".reverse-glyphs > svg")];
+        expect(glyphs.map((g) => g.getAttribute("data-glyph"))).toEqual(["flip", "mirrored"]);
     });
 
     it("the real visualizer seats the discs around its stage, hides only the stage, and compacts on the short rail", async () => {
@@ -918,6 +922,9 @@ describe("C2-KF-02 — the Reverse disc speaks the pane's direction vocabulary",
         const drawn = lucideName(disc?.querySelector("svg"));
         expect(drawn).not.toBeNull();
         expect(drawn).toBe(glyphName(OPTION_GLYPHS.reverse));
+        // The mirror under it (reduced motion's swap by a fade) is the same glyph.
+        const mirror = disc?.querySelector('svg[data-glyph="mirrored"]');
+        expect(lucideName(mirror)).toBe(drawn);
         const others = Object.entries(OPTION_GLYPHS)
             .filter(([value]) => value !== "reverse")
             .map(([, glyph]) => glyphName(glyph));
