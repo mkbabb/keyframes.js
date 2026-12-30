@@ -574,10 +574,12 @@ test.describe("painted, on a slow phone", () => {
             await page.waitForTimeout(2500);
             await openDock(page, true);
             await page.addStyleTag({ content: INK_THE_PLATE });
+            // A swap longer than glass's fold, so the fold always ends inside it.
+            await page.addStyleTag({ content: ":root { --route-lateral-clock: 0.7s !important; }" });
             const dock = await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox();
             const centre = dock.x + dock.width / 2;
             // Whether glass's morph ended while the swap still ran: the case
-            // this cell is for (at 1x the morph outlasts the swap).
+            // this cell is for (on its own clock the swap ends first).
             await page.evaluate(() => {
                 window.__morphEndedInSwap = false;
                 let was = false;

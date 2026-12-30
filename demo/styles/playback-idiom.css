@@ -179,3 +179,11 @@
         opacity: clamp(0, 2 * var(--reverse-turn) - 1, 1);
     }
 }
+
+/* A playing clock on a glass Slider nobody is using (@composables/usePlayhead):
+   the fill and the handle stand at the clock's own fraction, frame by frame,
+   with no glide between frames. */
+[data-playhead] :is(.slider-range, .slider-thumb) {
+    --slider-p: var(--playhead);
+    --slider-step-duration: 0s;
+}

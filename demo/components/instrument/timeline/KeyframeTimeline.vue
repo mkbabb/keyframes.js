@@ -7,7 +7,7 @@
          host draws the one frame; this is its body. -->
     <div class="flex flex-col gap-3" data-timeline>
         <div class="relative">
-            <ConfiguratorLayer label="Timeline" default-open body-class="flex grow flex-col gap-3 space-y-0 pb-4">
+            <ConfiguratorLayer label="Timeline" default-open class="timeline-layer" body-class="flex grow flex-col gap-3 space-y-0 pb-4">
                 <LaneTrack
                     ref="trackRef"
                     :class="[
@@ -555,6 +555,14 @@ defineExpose({
 </script>
 
 <style scoped>
+/* On a desk the layer fills its card to the hairline, so its corner follows the
+   card's from 1px in, not from the card's padding. */
+@media (min-width: 1024px) {
+    .timeline-layer {
+        --radius-inset: 1px;
+    }
+}
+
 /* The visible diamond; the lane is inset by half its current diagonal
    (√2⁄2 × 1.25 = 0.8839), so an end stop sits inside the band. */
 :deep(.timeline-track) {
