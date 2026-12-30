@@ -2,6 +2,7 @@ import {
     isLayoutTrackingUnit,
     type CssValue,
 } from "@mkbabb/value.js/value";
+import { orFallback, parseTimingFunction } from "../compile/parse-facade";
 import type { KeyframesAnimation } from "../engine";
 import type { Vars } from "../constants";
 import type { CompiledAnimationFrame } from "../compile/frame";
@@ -189,7 +190,11 @@ export function isWAAPIEligible<V extends Vars>(
     // custom `linear()` string) is HELD on the rAF path for WebKit.
     // `cubic-bezier()`/keyword twins still delegate — the refusal is
     // `linear()`-specific (a WebKit engine behaviour, not a syntax gap).
-    if (firstTF?.css?.startsWith("linear(") && isWebKitEngine()) {
+    if (
+        firstTF?.css !== undefined &&
+        isWebKitEngine() &&
+        orFallback(parseTimingFunction(firstTF.css), undefined)?.kind === "linear-function"
+    ) {
         return {
             eligible: false,
             reason: "WebKit refuses HW-accel for linear() easing — the spring twin stays on the rAF path (CE-1.0)",

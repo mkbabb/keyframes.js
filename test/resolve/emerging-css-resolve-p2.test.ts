@@ -164,6 +164,21 @@ describe("Q.WB1 — emerging-css-resolve-P2 (Phase-2 element-aware)", () => {
         expect(templateValueString(anim2, 0, "width")).toBe("0px");
     });
 
+    it("if(style(--p: v)) compares values, not their spelling", () => {
+        const widthUnder = (live: string, query: string): string => {
+            const el = document.body.appendChild(document.createElement("div"));
+            el.style.setProperty("--p", live);
+            const anim = new CSSKeyframesAnimation({ duration: 1000 }).fromString(
+                `@keyframes x { 0% { width: if(style(--p: ${query}): 100px; else: 0px) } 100% { width: 200px } }`,
+            );
+            anim.setTargets(el);
+            return templateValueString(anim, 0, "width");
+        };
+        expect(widthUnder("#FF0000", "#FF0000")).toBe("100px");
+        expect(widthUnder("#f00", "rgb(255 0 0)")).toBe("100px");
+        expect(widthUnder('"a  b"', '"a b"')).toBe("0px");
+    });
+
     // ── sibling-resolved (KEYSTONE): sibling-index()/sibling-count() → int ──
     // The OBSERVABLE: the `sibling-index()`/`sibling-count()` token is REPLACED by
     // the resolved integer before flatten. The subsequent `calc(2 * 10px) → 20px`

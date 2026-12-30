@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createNativeTimeline } from "../../src/animation/orchestration/timeline";
-import { cssTwinFor, toEasing } from "../../src/animation/easing";
+import { cssTwinFor } from "../../src/animation/compile/easing/registry";
+import { toEasing } from "../../src/animation/easing";
 import { timingFunctionEntries } from "../../src/animation/compile/easing/registry";
 import type { Easing, TimingFunction } from "../../src/animation/constants";
 

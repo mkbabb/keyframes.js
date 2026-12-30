@@ -27,6 +27,7 @@
  * never the parser; it rides the heavy chunk only because `waapi.ts` imports it
  * statically (KISS — the established colocated-internal pattern, no new boundary).
  */
+import { orFallback, parseTimingFunction } from "../compile/parse-facade";
 import type { KeyframesAnimation } from "../engine";
 import type { Vars } from "../constants";
 import type { CompiledAnimationFrame } from "../compile/frame";
@@ -72,7 +73,8 @@ type ChannelSample = Map<string, number>;
  * typing dots' `steps(4, jump-none)` became 35 linear stops with 2 of 8 cliffs
  * left). The twin is exact, so such a segment is never baked.
  */
-const STEP_EASING = /^(steps\(|step-start$|step-end$)/;
+const isStepEasing = (css: string): boolean =>
+    orFallback(parseTimingFunction(css), undefined)?.kind === "steps";
 
 /** True when every emitted property can be faithfully baked as numeric slots,
  * under an easing whose curve a chord can follow (no step easing). */
@@ -81,9 +83,11 @@ export const canDensifyWAAPISlots = <V extends Vars>(
 ): boolean => {
     const signatures = new Map<string, string>();
     const frames = animation.frames as CompiledAnimationFrame<V>[];
+    let read: string | undefined; // segments share one easing: read it once
     for (const frame of frames) {
         const css = frame.timingFunction.css;
-        if (css !== undefined && STEP_EASING.test(css.trim())) return false;
+        if (css !== undefined && css !== read && isStepEasing(css)) return false;
+        read = css;
         for (const [property, value] of Object.entries(frame.interpVars)) {
             if (value.slots.length === 0 ||
                 value.slots.some((slot) => slot.kind !== "number")) {

@@ -7,18 +7,8 @@
 import { camelCaseToHyphen } from "../../internal/helpers";
 import type { Easing, TimingFunction } from "../../constants";
 import { AnimationOptionError } from "../../internal/errors";
-import { timingFunctionEntries } from "../easing/registry";
+import { cssTwinFor, timingFunctionEntries } from "../easing/registry";
 import { linearFromSamples } from "../../physics/spring/css/linear-stops";
-
-/**
- * EN-a (S.B3, P2-2 F6) — the SIX native-CSS `<easing-function>` keywords. A
- * registry name serializes VERBATIM only when its hyphenation IS one of these; a
- * `hyphenated` registry name outside this set (`ease-out-cubic`, `ease-in-quart`,
- * …) is NOT a CSS keyword and the browser drops the whole `animation` shorthand
- * (`animation-name: none`), so the emitted `@keyframes` artifact was browser-DEAD.
- */
-const NATIVE_CSS_EASING =
-    /^(linear|ease|ease-in|ease-out|ease-in-out|step-start|step-end)$/;
 
 /**
  * EN-a (S.B3, P2-2 F6) — the UNIVERSAL CSS twin: densify a `TimingFunction`
@@ -30,7 +20,7 @@ const NATIVE_CSS_EASING =
  * for ALL of them, overshoot curves emit stop values outside `[0,1]` (which
  * `linear()` permits), percentages are monotone so the stop list is always
  * grammar-valid, and the emitted `linear(` re-parses to a `.css`-carrying FIXPOINT
- * (`animation.ts` `cssTwinFor` matches the `linear(` prefix) — serialize →
+ * (`cssTwinFor` reads it as an `<easing-function>`) — serialize →
  * parse → serialize is stable.
  */
 function linearDensifyEasing(fn: TimingFunction, n = 32): string {
@@ -45,7 +35,7 @@ function linearDensifyEasing(fn: TimingFunction, n = 32): string {
  * spring's `linear()`, a `cubic-bezier()` literal) — it is already CSS. Otherwise
  * the callable is reverse-looked-up in the registry:
  *   • a registry name whose hyphenation IS a native CSS keyword
- *     (`NATIVE_CSS_EASING`: `linear`/`ease`/`ease-in`/`ease-out`/`ease-in-out`/
+ *     (`linear`/`ease`/`ease-in`/`ease-out`/`ease-in-out`/
  *     `step-start`/`step-end`) rides VERBATIM (byte-minimal + already browser-valid);
  *   • EVERY OTHER registry easing (`easeOutCubic` → `ease-out-cubic`, …) emits its
  *     `linear()` DENSIFY twin — because the hyphenated registry name is NOT a CSS
@@ -79,6 +69,6 @@ export function serializeEasing(easing: Easing): string {
     // A registry name whose hyphenation IS a native CSS keyword rides verbatim
     // (byte-minimal, already faithful + browser-valid). Every other registry
     // easing hyphenates to a NON-CSS token — emit its `linear()` twin (EN-a).
-    if (NATIVE_CSS_EASING.test(hyphenated)) return hyphenated;
+    if (cssTwinFor(hyphenated) !== undefined) return hyphenated;
     return linearDensifyEasing(easing.fn);
 }

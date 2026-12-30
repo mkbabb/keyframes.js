@@ -1,6 +1,6 @@
 import { isLayoutTrackingUnit } from "@mkbabb/value.js/value";
 import type { CssValue } from "@mkbabb/value.js/value";
-import { parseCssScalar, requireParsed } from "../compile/parse-facade";
+import { orFallback, parseCssScalar, requireParsed } from "../compile/parse-facade";
 import { serializeAdmittedValue } from "../compile/emit/serialize-value";
 
 let layoutEpoch = 0;
@@ -73,6 +73,14 @@ const queryContainer = (element: HTMLElement): HTMLElement | undefined => {
     return undefined;
 };
 
+/** A computed `<length>` in px, or `undefined` for a keyword (`auto`, `normal`). */
+const computedPixels = (text: string): number | undefined => {
+    const payload = orFallback(parseCssScalar(text), undefined)?.payload;
+    return payload?.type === "number" && (payload.unit === "px" || payload.value === 0)
+        ? payload.value
+        : undefined;
+};
+
 /** Resolve a CSS length against the live browser box owned by Keyframes. */
 export function convertToPixels(
     value: number,
@@ -88,10 +96,10 @@ export function convertToPixels(
     }
 
     if (unit === "%" && element?.parentElement && property) {
-        const basis = Number.parseFloat(
+        const basis = computedPixels(
             getComputedStyle(element.parentElement).getPropertyValue(property),
         );
-        return (value / 100) * basis;
+        return basis === undefined ? value : (value / 100) * basis;
     }
 
     const viewport = viewportBasis(unit, element);
@@ -120,15 +128,14 @@ export function convertToPixels(
         : element;
     if (!styleElement) return value;
     const style = getComputedStyle(styleElement);
-    const fontSize = Number.parseFloat(style.fontSize) || 16;
+    const fontSize = computedPixels(style.fontSize) || 16;
     switch (unit) {
         case "em": case "rem": return value * fontSize;
         case "ex": case "ch": return value * fontSize * 0.5;
         case "cap": return value * fontSize * 0.7;
         case "ic": return value * fontSize;
         case "lh": case "rlh": {
-            const lineHeight = Number.parseFloat(style.lineHeight);
-            return value * (Number.isFinite(lineHeight) ? lineHeight : fontSize * 1.2);
+            return value * (computedPixels(style.lineHeight) ?? fontSize * 1.2);
         }
         default: return absoluteToPixels(value, unit);
     }

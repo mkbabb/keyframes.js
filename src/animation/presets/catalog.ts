@@ -13,48 +13,6 @@ type PresetSpec = {
     group?: PresetGroup;
     taxonomyName?: string;
 };
-/**
- * The preset table's NORMALIZATION: a `PresetSpec.css` is a bare stop list, so a
- * preset string authored as a whole `@keyframes NAME { … }` block contributes
- * its body. Pinned at `test/presets/spring-presets.test.ts` — every row's `css`
- * must not match `/@keyframes\s/` — which is why this is RE-CUT and not deleted
- * (X.KF.W2 · G-W2-3; the A-2 rule for a member carrying a test pin).
- *
- * What died is the regex that used to do it,
- *     /^\s*@keyframes\s+[^\s{]+\s*\{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? css
- * — a whole `@keyframes` grammar written in a character class. The same
- * decision is made by NAMING the positions: the block opens at its first `{`,
- * closes at its last `}`, and anything else is already bare. Measured
- * byte-identical to the regex across all 38 preset strings and nine adversarial
- * shapes (no wrapper · no name · leading and trailing whitespace · text after
- * the close · empty · two blocks · a lone `@keyframes`).
- *
- * The strip is LIVE on 4 of the 38 (`warpLeft`, `warpRight`, `jumpUp`,
- * `jumpDown` — the ones authored with a wrapper) and a no-op on the other 34.
- * The DEEPER cure is owed elsewhere and is named rather than half-taken: the
- * parser this table feeds needs no normalization at all — `fromString`'s own
- * contract is *"single grammar in value.js handles every input shape: bare
- * @keyframes, @property + @keyframes, .class + @keyframes, multi-keyframes,
- * mixed at-rules. No regex pre-detection or fallback parser path"*, and all 34
- * measured reconstruct identically (stops, parsed vars, `@property` registry,
- * diagnostics) whether stripped or not. Unwrapping those 4 strings at
- * `classic-data.ts` retires this function and its pin together; both files are
- * outside this wave's §Bounds, so the act is routed, not smuggled.
- */
-const bare = (css: string): string => {
-    const text = css.trim();
-    if (!text.startsWith("@keyframes")) return css;
-
-    const open = text.indexOf("{");
-    const close = text.lastIndexOf("}");
-    if (open === -1 || close <= open) return css;
-
-    // `@keyframes` must be followed by a name, or this is not a block header.
-    const name = text.slice("@keyframes".length, open).trim();
-    if (name === "" || name.includes("{")) return css;
-
-    return text.slice(open + 1, close);
-};
 const SPRING_SNAPPY = { response: 0.35, dampingFraction: 0.78 } as const;
 const SPRING_BOUNCY = { response: 0.5, dampingFraction: 0.5 } as const;
 const SPRING_GENTLE = { response: 0.7, dampingFraction: 0.95 } as const;
@@ -79,17 +37,17 @@ const springCss = {
 };
 export const PRESET_SPECS = {
     fadeIn: {
-        css: bare(classicData.fadeInKeyframes),
+        css: classicData.fadeInKeyframes,
         options: { duration: 700, timingFunction: "ease-in-out" },
         group: "enter",
     },
     fadeOut: {
-        css: bare(classicData.fadeOutKeyframes),
+        css: classicData.fadeOutKeyframes,
         options: { duration: 700, timingFunction: "ease-in-out" },
         group: "exit",
     },
     pulse: {
-        css: bare(classicData.pulseKeyframes),
+        css: classicData.pulseKeyframes,
         options: {
             duration: 1000,
             timingFunction: "ease-in-out",
@@ -98,12 +56,12 @@ export const PRESET_SPECS = {
         group: "attention",
     },
     shake: {
-        css: bare(classicData.shakeKeyframes),
+        css: classicData.shakeKeyframes,
         options: { duration: 820, timingFunction: "ease-in-out" },
         group: "attention",
     },
     bounce: {
-        css: bare(classicData.bounceKeyframes),
+        css: classicData.bounceKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.28, 0.84, 0.42, 1)",
@@ -111,13 +69,13 @@ export const PRESET_SPECS = {
         group: "attention",
     },
     flipPreset: {
-        css: bare(classicData.flipKeyframes),
+        css: classicData.flipKeyframes,
         options: { duration: 1000, timingFunction: "ease-in-out" },
         group: "attention",
         taxonomyName: "flip",
     },
     rotateIn: {
-        css: bare(classicData.rotateInKeyframes),
+        css: classicData.rotateInKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -125,7 +83,7 @@ export const PRESET_SPECS = {
         group: "enter",
     },
     slideIn: {
-        css: bare(classicData.slideInKeyframes),
+        css: classicData.slideInKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -133,7 +91,7 @@ export const PRESET_SPECS = {
         group: "enter",
     },
     heartbeat: {
-        css: bare(classicData.heartbeatKeyframes),
+        css: classicData.heartbeatKeyframes,
         options: {
             duration: 1500,
             timingFunction: "ease-in-out",
@@ -142,7 +100,7 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     glow: {
-        css: bare(classicData.glowKeyframes),
+        css: classicData.glowKeyframes,
         options: {
             duration: 2000,
             timingFunction: "ease-in-out",
@@ -151,7 +109,7 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     typewriter: {
-        css: bare(classicData.typewriterKeyframes),
+        css: classicData.typewriterKeyframes,
         options: {
             duration: 3000,
             timingFunction: "steps(40, jump-end)",
@@ -159,7 +117,7 @@ export const PRESET_SPECS = {
         },
     },
     rainbowText: {
-        css: bare(classicData.rainbowTextKeyframes),
+        css: classicData.rainbowTextKeyframes,
         options: {
             duration: 5000,
             timingFunction: "linear",
@@ -168,31 +126,31 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     warpLeft: {
-        css: bare(classicData.warpLeftKeyframes),
+        css: classicData.warpLeftKeyframes,
         options: { duration: 700, timingFunction: "ease-in-bounce" },
         group: "exit",
     },
     warpRight: {
-        css: bare(classicData.warpRightKeyframes),
+        css: classicData.warpRightKeyframes,
         options: { duration: 700, timingFunction: "ease-in-bounce" },
         group: "exit",
     },
     blurIn: {
-        css: bare(classicData.blurInKeyframes),
+        css: classicData.blurInKeyframes,
         options: { duration: 2000, timingFunction: "ease-in-out" },
         group: "enter",
     },
     blurOut: {
-        css: bare(classicData.blurOutKeyframes),
+        css: classicData.blurOutKeyframes,
         options: { duration: 2000, timingFunction: "ease-in-out" },
         group: "exit",
     },
     blurInOut: {
-        css: bare(classicData.blurInOutKeyframes),
+        css: classicData.blurInOutKeyframes,
         options: { duration: 2000, timingFunction: "ease-in-out" },
     },
     progressBar: {
-        css: bare(classicData.progressBarKeyframes),
+        css: classicData.progressBarKeyframes,
         options: {
             duration: 3000,
             timingFunction: "linear",
@@ -200,7 +158,7 @@ export const PRESET_SPECS = {
         },
     },
     skeletonLoading: {
-        css: bare(classicData.skeletonLoadingKeyframes),
+        css: classicData.skeletonLoadingKeyframes,
         options: {
             duration: 1500,
             timingFunction: "linear",
@@ -209,11 +167,11 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     textFocusBlur: {
-        css: bare(classicData.textFocusBlurKeyframes),
+        css: classicData.textFocusBlurKeyframes,
         options: { duration: 2000, timingFunction: "ease-in-out" },
     },
     gradientBackground: {
-        css: bare(classicData.gradientBackgroundKeyframes),
+        css: classicData.gradientBackgroundKeyframes,
         options: {
             duration: 5000,
             timingFunction: "ease-in-out",
@@ -222,14 +180,14 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     rotateScale: {
-        css: bare(classicData.rotateScaleKeyframes),
+        css: classicData.rotateScaleKeyframes,
         options: {
             duration: 2500,
             timingFunction: "cubic-bezier(0.68, -0.55, 0.265, 1.55)",
         },
     },
     typingCursor: {
-        css: bare(classicData.typingCursorKeyframes),
+        css: classicData.typingCursorKeyframes,
         options: {
             duration: 800,
             timingFunction: "steps(2, jump-start)",
@@ -238,7 +196,7 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     accordionExpand: {
-        css: bare(classicData.accordionExpandKeyframes),
+        css: classicData.accordionExpandKeyframes,
         options: {
             duration: 500,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -246,7 +204,7 @@ export const PRESET_SPECS = {
         },
     },
     notificationBounce: {
-        css: bare(classicData.notificationBounceKeyframes),
+        css: classicData.notificationBounceKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.28, 0.84, 0.42, 1)",
@@ -254,7 +212,7 @@ export const PRESET_SPECS = {
         group: "attention",
     },
     spinner: {
-        css: bare(classicData.spinnerKeyframes),
+        css: classicData.spinnerKeyframes,
         options: {
             duration: 2000,
             timingFunction: "linear",
@@ -263,7 +221,7 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     parallaxScroll: {
-        css: bare(classicData.parallaxScrollKeyframes),
+        css: classicData.parallaxScrollKeyframes,
         options: {
             duration: 10000,
             timingFunction: "linear",
@@ -272,7 +230,7 @@ export const PRESET_SPECS = {
         group: "loop",
     },
     slideInLeft: {
-        css: bare(classicData.slideInLeftKeyframes),
+        css: classicData.slideInLeftKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -280,7 +238,7 @@ export const PRESET_SPECS = {
         group: "enter",
     },
     slideOutLeft: {
-        css: bare(classicData.slideOutLeftKeyframes),
+        css: classicData.slideOutLeftKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -288,7 +246,7 @@ export const PRESET_SPECS = {
         group: "exit",
     },
     slideInRight: {
-        css: bare(classicData.slideInRightKeyframes),
+        css: classicData.slideInRightKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -296,7 +254,7 @@ export const PRESET_SPECS = {
         group: "enter",
     },
     slideOutRight: {
-        css: bare(classicData.slideOutRightKeyframes),
+        css: classicData.slideOutRightKeyframes,
         options: {
             duration: 1000,
             timingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
@@ -304,7 +262,7 @@ export const PRESET_SPECS = {
         group: "exit",
     },
     hover: {
-        css: bare(classicData.hoverKeyframes),
+        css: classicData.hoverKeyframes,
         options: {
             duration: 3000,
             timingFunction: "ease-in-out",
@@ -335,12 +293,12 @@ export const PRESET_SPECS = {
         group: "enter",
     },
     jumpUp: {
-        css: bare(classicData.jumpUpKeyframes),
+        css: classicData.jumpUpKeyframes,
         options: { duration: 700, timingFunction: "ease-in-bounce" },
         group: "enter",
     },
     jumpDown: {
-        css: bare(classicData.jumpDownKeyframes),
+        css: classicData.jumpDownKeyframes,
         options: { duration: 700, timingFunction: "ease-in-bounce" },
         group: "exit",
     },

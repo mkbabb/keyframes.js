@@ -25,24 +25,18 @@
  *           `CORS_SKIP` diagnostic, never a silent drop.
  *   • S3 — the honesty surface: every refusal is a typed `Diagnostic` row.
  *
- * VJ-9 TRIPWIRE (recorded, NOT a gate) — CORRECTED at X.KF.W2 (G-W2-4), in the
- * commit that cured what falsified it. The ingest ships on the SHIPPED value.js
+ * VJ-9 TRIPWIRE (recorded, NOT a gate). The ingest ships on the SHIPPED value.js
  * `cssText → resolveKeyframes` contract; VJ-9 FULL partial-input totality (every
  * malformed third-party rule parses totally, never throws) is OPEN, so until it
  * publishes a rule whose `cssText` derails the parser surfaces as a
  * `PARSE_ERROR` row (the per-rule `try/catch` below), never an uncaught throw.
- * That sentence was an invariant over the PARSE and was read as one over the
- * WALK: the sibling linkage used to build a `RegExp` out of the author's
- * `@keyframes` identifier, ABOVE every guard here, so a metacharacter-bearing
- * identifier threw straight out of `resolveLiveKeyframes`. It builds no pattern
- * now ({@link declaredAnimationNames}) — the claim holds for the walk as well,
- * `test/ingest/keyframes-name-escapes.test.ts` is its executable form, and the
- * ingest's robustness still WIDENS on VJ-9's publish.
  */
 
 import { CSSKeyframesAnimation } from "../engine";
 import type { Diagnostic } from "../compile/adapter";
+import { orFallback, parseCssValues } from "../compile/parse-facade";
 import type { InputAnimationOptions, Vars } from "../constants";
+import type { CssValue } from "@mkbabb/value.js/value";
 
 /**
  * One ingested animation + the diagnostics its reconstruction produced. The
@@ -147,18 +141,17 @@ const isKeyframesRule = (rule: CSSRule): rule is CSSKeyframesRule => {
  */
 const MAX_WALK_DEPTH = 32;
 
+const unquoted = (word: string): string =>
+    word.startsWith('"') || word.startsWith("'") ? word.slice(1, -1) : word;
+
 /**
  * The `@keyframes` identifiers a style rule's declarations NAME, read from the
- * CSSOM's OWN parsed `CSSStyleDeclaration` — never from the rule's serialized
- * text (X.KF.W2 · G-W2-4).
- *
- * The linkage used to interpolate that identifier into `new RegExp` and test it
- * against each rule's `cssText`; author-controlled and legally able to carry
- * regex metacharacters via CSS escapes, it either THREW out of the walk or
- * silently MIS-MATCHED. It never becomes a pattern now — string EQUALITY over
- * the tokens of both spellings (`animation-name`, and `animation`, since jsdom's
- * CSSOM expands no shorthand). Account and proof, including the `my-pulse`
- * false positive this retires: `test/ingest/keyframes-name-escapes.test.ts`.
+ * CSSOM's own `CSSStyleDeclaration`, never from the rule's serialized text, and
+ * compared by string equality: an identifier may legally carry regex
+ * metacharacters (`test/ingest/keyframes-name-escapes.test.ts`). Both spellings
+ * are read (`animation-name`, and `animation`, since jsdom expands no
+ * shorthand), and value.js's grammar says what a word is: an argument
+ * (`steps(4, end)`) names nothing, and a quoted name is one name.
  */
 const declaredAnimationNames = (
     style: CSSStyleDeclaration | undefined,
@@ -167,8 +160,19 @@ const declaredAnimationNames = (
         typeof style?.getPropertyValue === "function"
             ? String(style.getPropertyValue(prop) ?? "")
             : "";
-    const declared = `${read("animation-name")} ${read("animation")}`;
-    return new Set(declared.split(/[\s,]+/).filter((token) => token !== ""));
+    // `animation-name` naming one animation is that name as it stands.
+    const names = new Set<string>([read("animation-name")]);
+    const collect = (value: CssValue): void => {
+        if (value.kind === "list") value.items.forEach(collect);
+        else if (value.kind === "scalar" && value.payload.type === "keyword") {
+            names.add(unquoted(value.payload.value));
+        }
+    };
+    for (const text of [read("animation-name"), read("animation")]) {
+        const parsed = orFallback(parseCssValues(text), undefined);
+        if (parsed !== undefined) collect(parsed);
+    }
+    return names;
 };
 
 /**
