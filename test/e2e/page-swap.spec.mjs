@@ -132,6 +132,8 @@ const FRAMES = () => {
 /** Open the main dock as a hand does at a desk: the pointer on it. */
 async function openDock(page) {
     const box = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })

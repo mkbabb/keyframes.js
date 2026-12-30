@@ -165,7 +165,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .reverse-glyphs {
-        transition: --reverse-turn var(--duration-fast) linear;
+        /* One glyph out, then the other in: two 100 ms fades. */
+        transition: --reverse-turn 0.2s linear;
     }
     [aria-pressed="true"] .reverse-glyphs {
         --reverse-turn: 1;

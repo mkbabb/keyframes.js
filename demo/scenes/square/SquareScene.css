@@ -239,14 +239,20 @@
     background-color: var(--subject-fill);
     color: color-mix(in oklab, var(--subject-fill) 25%, black);
     /* The one edge: a 1px hairline in the border token (UIA-KF-292: the border
-       ink lifts in both themes). An outline, so it perturbs no geometry. */
-    outline: 1px solid var(--square-ring);
+       ink lifts in both themes). An outline, so it perturbs no geometry; drawn
+       below. */
     --square-ring: var(--border);
     /* Direct-manipulation affordance (S5). The transformFunc owns `transform`,
        so the cursor + touch-action carry the drag posture. */
     cursor: grab;
     touch-action: none;
     transition: outline-color var(--duration-fast, 160ms) var(--ease-standard, ease);
+}
+
+/* On keyboard focus the hairline gives way to glass's own focus ring. */
+.demo-box:not(:focus-visible) {
+    outline: 1px solid var(--square-ring);
+    outline-offset: 0;
 }
 
 /* MISS-9 + D-14/L-9 — the compositor promotion is GATED on the FSM, and the FSM
@@ -280,12 +286,15 @@
        the signal this rule shows. Hover/rest keep theirs (discrete states). */
     transition: none;
     --tilt-glow: calc(var(--spring-tilt, 0) * 1.4%);
-    outline-width: 2px;
     --square-ring: color-mix(
         in srgb,
         var(--color-progress) calc(45% + var(--tilt-glow)),
         var(--border)
     );
+}
+
+.demo-box--dragging:not(:focus-visible) {
+    outline-width: 2px;
 }
 
 /* P.W6 S1(d) — the grab-pulse "capture confirmed" ring. A one-shot expanding

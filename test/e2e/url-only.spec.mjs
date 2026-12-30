@@ -73,6 +73,8 @@ const storageKeys = (page) =>
 /** Open the dock as a hand does (it rests folded), then pick a scene in its list. */
 async function pickScene(page, label) {
     const dock = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })

@@ -1079,6 +1079,11 @@ watch(
 .controls-drawer-content[data-side="bottom"][data-leaving] {
     pointer-events: none;
 }
+/* The sheet floats clear of the screen's edges on all four sides and keeps its
+   larger corner, its frost with it. */
+[data-slot="sheet"]:has(> .controls-drawer-content) {
+    --radius-surface: var(--radius-3xl);
+}
 [data-slot="sheet"]:has(> .controls-drawer-content[data-side="bottom"][data-leaving]) {
     --sheet-fade: 0;
 }

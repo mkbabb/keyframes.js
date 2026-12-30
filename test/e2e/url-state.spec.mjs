@@ -170,6 +170,8 @@ test("a scene's keys never travel into the next scene", async ({ page }) => {
     // Switch scene through the app (the dock's Scene select), not by typing a
     // URL. The dock rests collapsed; a pointer over it opens it, as a hand does.
     const dock = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })

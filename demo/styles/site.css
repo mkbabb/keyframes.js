@@ -259,11 +259,9 @@
        themes. One binding at the root, flat; no per-instance override. The
        fill's round end is the handle (glass draws no knob on a single value). */
     --slider-range-bg: var(--color-progress);
-    --color-slider-track: color-mix(
-        in srgb,
-        var(--foreground) 35%,
-        var(--border)
-    );
+    /* The empty band is the pale well the violet stands in, never a grey bar
+       that outweighs it (glass's own default is half the text ink). */
+    --glass-slider-track-background: var(--muted-medium);
 
     /* ── Branding ──
        The --ppmycota-primary brand colour stays a GLOBAL token so the brand-mark

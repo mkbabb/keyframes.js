@@ -6,7 +6,7 @@
          one that moves; the frame under it is the CSS of the moment. The pane
          host draws the one frame; this is its body. -->
     <div class="flex flex-col gap-3" data-timeline>
-        <CardContent class="relative p-0">
+        <div class="relative">
             <ConfiguratorLayer label="Timeline" default-open body-class="flex grow flex-col gap-3 space-y-0 pb-4">
                 <LaneTrack
                     ref="trackRef"
@@ -66,7 +66,7 @@
                 <TimelineFrame v-if="frame.lines.length > 0" :words="frameWords" :reserve="reserveWords" />
                 <p v-else-if="stops.length === 0" class="text-caption text-muted-foreground">No keyframes.</p>
             </ConfiguratorLayer>
-        </CardContent>
+        </div>
 
         <!-- The verbs, in the pane's ribbon under its one hairline: a centred
              glass dock, the Keyframes sheet's idiom (owner [42]). A timeline
@@ -127,7 +127,6 @@
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import { useDebounceFn } from "@vueuse/core";
 import { Copy, DiamondMinus, DiamondPlus } from "@lucide/vue";
-import { CardContent } from "@mkbabb/glass-ui";
 import { ConfiguratorLayer } from "@mkbabb/glass-ui/configurator";
 import { DockControl, DockSeparator, GlassDock } from "@mkbabb/glass-ui/dock";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";

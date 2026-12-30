@@ -195,11 +195,12 @@ for (const w of [360, 375, 390, 402, 414, 430, 440, 464]) {
                 const row = page.getByRole("menuitemcheckbox", { name: "Dark mode" });
                 await expect(row).toBeVisible();
                 await expect(row).toHaveAttribute("aria-checked", String(dark0));
-                // The row's check (glass's indicator) stands clear of its label.
+                // The row's check (glass's indicator, at the row's end) stands
+                // clear of its label.
                 const clear = await row.evaluate((el) => {
                     const mark = el.querySelector(".menu__indicator")?.getBoundingClientRect();
                     const label = [...el.querySelectorAll("span")].find((e) => e.textContent.trim() === "Dark mode")?.getBoundingClientRect();
-                    return mark && label ? label.left - mark.right : null;
+                    return mark && label ? Math.max(label.left - mark.right, mark.left - label.right) : null;
                 });
                 expect(clear).not.toBeNull();
                 expect(clear).toBeGreaterThanOrEqual(0);

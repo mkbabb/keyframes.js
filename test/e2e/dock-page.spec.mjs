@@ -187,14 +187,15 @@ const FRAMES = () => {
             const root = document.documentElement;
             const vt = root.matches(":active-view-transition");
             const p = window.__painted();
-            // The new page's image, once it stands (its box is laid out).
+            // The new page's image, once it stands: laid out, its width is in px
+            // (before that the style reads the sheet's own `100%`).
             const image = vt ? getComputedStyle(root, "::view-transition-new(root)") : null;
             mine.push({
                 t,
                 vt,
                 top: p.top?.w ?? null,
                 bottom: p.bottom?.w ?? null,
-                page: image && parseFloat(image.width) > 0 ? Number(image.opacity) : null,
+                page: image && image.width.endsWith("px") && parseFloat(image.width) > 0 ? Number(image.opacity) : null,
             });
             requestAnimationFrame(loop);
         };
@@ -235,8 +236,11 @@ const CELLS = {
     "844x390": { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 };
 
-/** Open the main dock as a hand does: a hover on a desk, a tap on a phone. */
+/** Open the main dock as a hand does: a hover on a desk, a tap on a phone. The
+ *  mouse comes from elsewhere on the page: glass's dock opens for a pointer
+ *  that moves onto it, not for one that is first seen there. */
 async function openDock(page, touch) {
+    if (!touch) await page.mouse.move(5, 5);
     const box = await page.locator(".glass-dock").first().boundingBox();
     if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     else await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

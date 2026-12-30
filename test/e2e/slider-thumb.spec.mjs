@@ -55,6 +55,8 @@ const sliders = (page) =>
                 probe.style.backgroundColor = "var(--color-progress)";
                 s.appendChild(probe);
                 const progress = getComputedStyle(probe).backgroundColor;
+                probe.style.backgroundColor = "var(--muted-medium)";
+                const well = getComputedStyle(probe).backgroundColor;
                 probe.remove();
                 return {
                     name: thumb.getAttribute("aria-label"),
@@ -66,6 +68,8 @@ const sliders = (page) =>
                     fill: f.height,
                     fillBg: getComputedStyle(range).backgroundColor,
                     progress,
+                    trackBg: getComputedStyle(track).backgroundColor,
+                    well,
                     // The fill's end against the end the hand takes.
                     end: Math.abs(f.right - t.right),
                 };
@@ -98,6 +102,8 @@ for (const cell of [
                     expect(s.end, s.name).toBeLessThan(1);
                     expect(s.progress).not.toBe("rgba(0, 0, 0, 0)");
                     expect(s.fillBg, s.name).toBe(s.progress);
+                    // The empty band is the pale well, not a grey bar.
+                    expect(s.trackBg, s.name).toBe(s.well);
                 }
             });
         }
@@ -126,11 +132,27 @@ async function tapAt(page, sel, fraction) {
     await page.touchscreen.tap(b.x + b.w * fraction, b.y + b.h / 2);
 }
 
+/** Pull the side sheet to its widest by its grip, as a thumb does: at its
+ *  narrow rest the scrub stands under the sheet's foot. */
+async function widenSheet(page) {
+    const b = await page.locator(".controls-drawer-content").first().boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const y = b.y + 42;
+    const at = (x) => [{ x, y, id: 1 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(b.x + 152) });
+    for (let i = 1; i <= 16; i++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(b.x + 152 - i * 22) });
+        await page.waitForTimeout(16);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(900);
+}
+
 test.describe("phone: a tap seats each scrub", () => {
     for (const cell of [
         // An upright phone's scrub is the bottom dock's; a sideways one's is the pane's.
         { name: "390, the dock's", viewport: { width: 390, height: 844 }, sel: '[data-dock-tether="bottom"] [role="slider"][aria-label="Time"]' },
-        { name: "844x390, the pane's", viewport: { width: 844, height: 390 }, sel: '[role="slider"][aria-label="Scrub animation timeline"]' },
+        { name: "844x390, the pane's", viewport: { width: 844, height: 390 }, sel: '[role="slider"][aria-label="Scrub animation timeline"]', sheet: true },
     ]) {
         test.describe(cell.name, () => {
             test.use({ viewport: cell.viewport, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -138,7 +160,9 @@ test.describe("phone: a tap seats each scrub", () => {
                 await page.goto(at("/easing"));
                 await page.waitForSelector(cell.sel, { state: "attached", timeout: 20_000 });
                 await page.waitForTimeout(800);
+                if (cell.sheet) await widenSheet(page);
                 await page.$eval(cell.sel, (el) => el.scrollIntoView({ block: "center" }));
+                await page.waitForTimeout(400);
                 for (const fraction of [0.7, 0.3]) {
                     await tapAt(page, cell.sel, fraction);
                     await expect
