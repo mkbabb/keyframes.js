@@ -15,7 +15,7 @@ the U.B8/U.G4 riders. No glass-ui source is changed by this codex.
 The demo has three voices, each with a narrow job:
 
 * **Display.** Instrument Serif is the display identity, at its honest shipped
-  weight 400. `--font-display` in `demo/styles/style.css` is the sole display
+  weight 400. `--font-display` in `demo/styles/site.css` is the sole display
   token; the `demo-typography` rung override prevents glass-ui's display rung
   from synthesising 600. Display is sanctioned for the home hero, target titles,
   the easing curve title, and the square's subject label. Display is not chrome.
