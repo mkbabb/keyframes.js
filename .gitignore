@@ -30,3 +30,6 @@ skills-lock.json
 llms.txt
 llms-full.txt
 node_modules
+
+# Playwright writes its last run here.
+test-results/
