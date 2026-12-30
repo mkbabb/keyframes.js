@@ -5,3 +5,4 @@ export { deferLazyCSSPlugin } from "./defer-lazy-css";
 export { engineDtsRollupPlugin } from "./engine-dts-rollup";
 export { notFoundPagePlugin } from "./not-found-page";
 export { sceneChunkMapPlugin } from "./scene-chunk-map";
+export { sheetStyleHasPlugin } from "./sheet-style-has";

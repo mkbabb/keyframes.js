@@ -44,12 +44,20 @@ const READ = () => {
     return { drawn: (t.x - b.x) / (b.width - t.width), said: Number(thumb.getAttribute("aria-valuenow")) };
 };
 
+/** The die turning and its clock under way. */
+async function playing(page) {
+    await page.goto(at("/cube"));
+    await page.waitForFunction((read) => {
+        const thumb = document.querySelector('[role="slider"][aria-label="Time"]');
+        return thumb && new Function(`return (${read})()`)().drawn > 0.02;
+    }, READ.toString(), { timeout: 30_000 });
+    await page.waitForTimeout(1000);
+}
+
 test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 
 test("playing, the clock costs the scrub no style pass of its own", async ({ page }) => {
-    await page.goto(at("/cube"));
-    await page.waitForSelector('[role="slider"][aria-label="Time"]', { state: "attached", timeout: 20_000 });
-    await page.waitForTimeout(3000);
+    await playing(page);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Performance.enable");
     const passes = async () => (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "RecalcStyleCount").value;
@@ -67,9 +75,7 @@ test("playing, the clock costs the scrub no style pass of its own", async ({ pag
 });
 
 test("playing, the fill moves on; paused, the fill and the spoken value agree", async ({ page }) => {
-    await page.goto(at("/cube"));
-    await page.waitForSelector('[role="slider"][aria-label="Time"]', { state: "attached", timeout: 20_000 });
-    await page.waitForTimeout(2000);
+    await playing(page);
     const seen = await page.evaluate(
         (read) =>
             new Promise((done) => {

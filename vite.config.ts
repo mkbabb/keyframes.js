@@ -13,6 +13,7 @@ import {
     engineDtsRollupPlugin,
     notFoundPagePlugin,
     sceneChunkMapPlugin,
+    sheetStyleHasPlugin,
 } from "./scripts/build/vite";
 
 import tailwindcss from "@tailwindcss/postcss";
@@ -350,6 +351,7 @@ export default defineConfig((mode) => {
             plugins: [
                 ...defaultPlugins,
                 deferLazyCSSPlugin(["vendor-monaco"]),
+                sheetStyleHasPlugin(),
                 criticalCSSPlugin(),
                 notFoundPagePlugin(),
                 sceneChunkMapPlugin(lazyChunks),
