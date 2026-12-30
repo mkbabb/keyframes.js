@@ -473,7 +473,7 @@ export class SpringProgress {
     /** Tear down the spring. Cancels the rAF loop and clears subscribers. */
     dispose(): void {
         this.disposed = true;
-        this._playback.stop();
+        springStop(this);
         this.subscribers.clear();
     }
 

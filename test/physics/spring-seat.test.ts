@@ -121,4 +121,13 @@ describe("SpringProgress.seat", () => {
             else delete (window as { matchMedia?: unknown }).matchMedia;
         }
     });
+
+    it("a disposed spring stays still: a later target write starts no loop", () => {
+        const spring = new SpringProgress(OPTIONS);
+        spring.play(() => {});
+        spring.dispose();
+        pending = [];
+        spring.target = 5;
+        expect(pending).toHaveLength(0);
+    });
 });
