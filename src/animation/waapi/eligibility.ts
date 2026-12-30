@@ -182,7 +182,7 @@ export function isWAAPIEligible<V extends Vars>(
     // CE-1.0 (J.W6 S9, measured on-device): WebKit refuses hardware
     // acceleration for ANY animation carrying a custom `linear()` easing —
     // even transform/opacity — so a delegated spring would run MAIN-THREAD
-    // WAAPI: an extra effect object + the shadow tick loop wrapping an
+    // WAAPI: an extra effect object + the boundary timers wrapping an
     // animation no faster than the rAF path it bypassed. The delegation
     // contract (top of file) only ever trades a perf OPPORTUNITY, never a
     // loss, so the `linear()`-twinned easing (a spring's stops, or any

@@ -3,9 +3,10 @@
  * of the standalone-play machine (V.W5 LT-07 carve off `play-lifecycle.ts`).
  *
  * The `AnimationEvent` dispatch (the SSR-safe capability contract) and the
- * three-way direction→reversal predicate + the clock-continuous flip. A leaf of
- * the module: it imports no sibling file (only the animation type + `Vars`).
+ * three-way direction→reversal predicate + the clock-continuous flip. It
+ * depends DOWN on the transport leaf (`localTime`) and on no other sibling.
  */
+import { localTime } from "./transport";
 import type { Vars } from "../../constants";
 import type { KeyframesAnimation } from "../animation";
 
@@ -55,9 +56,10 @@ export function shouldReverse(direction: string, iteration: number): boolean {
  */
 export function reverse<V extends Vars>(anim: KeyframesAnimation<V>): void {
     if (anim._playback.startTime !== undefined) {
-        const rawT = anim._playback.t;
+        const rawT = localTime(anim);
         const shift = anim.options.duration - 2 * rawT;
         anim._playback.startTime -= shift;
     }
     anim._playback.reversed = !anim._playback.reversed;
+    anim._playback.delegate?.observe();
 }

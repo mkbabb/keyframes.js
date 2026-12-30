@@ -72,6 +72,7 @@ export function applyIterationCount<V extends Vars>(
     iterationCount: InputAnimationOptions["iterationCount"],
 ): void {
     anim.options.iterationCount = normalizeIterationCount(iterationCount);
+    anim._playback.delegate?.observe();
 }
 
 /**
@@ -107,6 +108,7 @@ export function applyDuration<V extends Vars>(
     }
     anim.options.duration = d;
     applyTimeUnit(anim.options, "durationUnit", unit);
+    anim._playback.delegate?.observe();
 }
 
 export function applyDelay<V extends Vars>(
@@ -151,6 +153,7 @@ export function applyRespectReducedMotion<V extends Vars>(
         "respectReducedMotion",
         respectReducedMotion,
     );
+    anim._playback.delegate?.observe();
 }
 
 export function applyColorSpace<V extends Vars>(
