@@ -35,12 +35,12 @@ import {
 export function toWAAPIKeyframes<V extends Vars>(
     animation: KeyframesAnimation<V>,
 ): Keyframe[] {
-    const { reversed } = animation._playback;
-    animation._playback.reversed = false;
+    const { reversed } = animation;
+    animation.reversed = false;
     try {
         return sampleKeyframes(animation);
     } finally {
-        animation._playback.reversed = reversed;
+        animation.reversed = reversed;
     }
 }
 
