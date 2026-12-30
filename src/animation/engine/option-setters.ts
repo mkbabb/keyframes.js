@@ -72,7 +72,7 @@ export function applyIterationCount<V extends Vars>(
     iterationCount: InputAnimationOptions["iterationCount"],
 ): void {
     anim.options.iterationCount = normalizeIterationCount(iterationCount);
-    anim._playback.delegate?.observe();
+    anim._playback.delegate?.recount();
 }
 
 /**

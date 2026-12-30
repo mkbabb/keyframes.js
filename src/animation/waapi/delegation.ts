@@ -55,6 +55,7 @@ function followCompositor<V extends Vars>(
 ): { delegate: PlaybackDelegate; finish: () => void; release: () => void } {
     const state = animation._playback;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let advancing = false;
 
     // `stop()`, `reset()` and the snap replace the handle list; a listener may
     // call any of them from inside an advance.
@@ -65,7 +66,12 @@ function followCompositor<V extends Vars>(
         // The play began at the compositor's zero, whatever frame first reads
         // it: the first iteration is anchored there, after the delay.
         if (!state.started) state.carriedStartTime = animation.options.delay;
-        animation.advanceTo(clock);
+        advancing = true;
+        try {
+            animation.advanceTo(clock);
+        } finally {
+            advancing = false;
+        }
     };
 
     const arm = (): void => {
@@ -78,14 +84,29 @@ function followCompositor<V extends Vars>(
         timer = setTimeout(observe, Math.min(Math.max(1, Math.ceil(wait)), MAX_TIMEOUT_MS));
     };
 
+    const hold = (paused: boolean): void => {
+        for (const handle of handles) {
+            // A handle that has run out has nothing to hold, and `play()`
+            // would start it over.
+            if (handle.playState === "finished") continue;
+            if (paused) handle.pause();
+            else handle.play();
+        }
+        state.paused = paused;
+        arm();
+    };
+
     // KFA-135 — the handles are public: a pause (or a play) made on them by
-    // DevTools or `el.getAnimations()` is this animation's own.
+    // DevTools or `el.getAnimations()` is this animation's own. There is one
+    // handle per target, so a handle that left the engine's state takes the
+    // others with it.
     const sync = (): void => {
         if (!live() || !state.started) return;
-        const held = handles.some((handle) => handle.playState === "paused");
-        if (held === state.paused) return;
-        state.paused = held;
-        arm();
+        const moved = handles.some(
+            ({ playState }) =>
+                playState !== "finished" && (playState === "paused") !== state.paused,
+        );
+        if (moved) hold(!state.paused);
     };
 
     const reduced = (): boolean =>
@@ -108,13 +129,20 @@ function followCompositor<V extends Vars>(
         arm();
     };
 
-    const hold = (paused: boolean): void => {
-        for (const handle of handles) {
-            if (paused) handle.pause();
-            else handle.play();
-        }
-        state.paused = paused;
-        arm();
+    // The caller changed something mid-play. From inside an advance (a listener
+    // on a boundary's event) the machine is between two iterations, so it is
+    // read once that advance is done.
+    const changed = (): void => {
+        if (advancing) queueMicrotask(changed);
+        else if (state.started) observe();
+    };
+
+    // The iteration that is running always ends, as on the rAF lane, so a count
+    // it has already passed closes the play at its end.
+    const recount = (): void => {
+        const iterations = Math.max(animation.options.iterationCount, state.iteration + 1);
+        for (const handle of handles) handle.effect?.updateTiming({ iterations });
+        changed();
     };
 
     // The compositor finished: cross every boundary still owed, one iteration
@@ -132,9 +160,7 @@ function followCompositor<V extends Vars>(
         }
     };
 
-    const unsubscribe = onReducedMotionChange(() => {
-        if (state.started) observe();
-    });
+    const unsubscribe = onReducedMotionChange(changed);
     // The play opens in its first frame, as on the rAF lane: a listener added
     // right after `play()` hears `animationstart`.
     animation.playback.loop(() => {
@@ -147,9 +173,8 @@ function followCompositor<V extends Vars>(
             now,
             sync,
             hold,
-            observe: () => {
-                if (state.started) observe();
-            },
+            recount,
+            observe: changed,
         },
         finish,
         release: () => {

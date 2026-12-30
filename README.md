@@ -884,7 +884,7 @@ Positions: a number (absolute ms), `"+=n"` / `"-=n"` (relative to the insertion 
 
 ### `viewTransition`
 
-The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload); Under `prefers-reduced-motion: reduce` the change is a 160 ms cross-fade of the page as one image, with nothing moving.
+The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload). Under `prefers-reduced-motion: reduce` the change is a 160 ms cross-fade of the page as one image, with nothing moving.
 
 ```ts run
 // Off-platform (no `document.startViewTransition`, no shared pairs) it degrades

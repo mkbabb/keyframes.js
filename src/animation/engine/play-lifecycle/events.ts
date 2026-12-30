@@ -52,7 +52,8 @@ export function shouldReverse(direction: string, iteration: number): boolean {
  * across the flip (R.W2 delegation — body carved off the class at S.B2). Before:
  * `effectiveT = reversed ? duration - t : t`; after the flip we need the SAME
  * `effectiveT`, so shift the raw clock so `t → duration - t`. The class keeps a
- * thin `reverse()` delegate; `onStart` also calls this at play-start.
+ * thin `reverse()` delegate. A caller's verb only: `onStart` sets the flag an
+ * iteration opens with itself.
  */
 export function reverse<V extends Vars>(anim: KeyframesAnimation<V>): void {
     if (anim._playback.startTime !== undefined) {

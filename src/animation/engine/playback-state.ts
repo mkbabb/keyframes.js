@@ -47,6 +47,8 @@ export interface PlaybackDelegate {
     sync(): void;
     /** Pause or play every handle. */
     hold(paused: boolean): void;
+    /** Give the handles the engine's iteration count: it changed mid-play. */
+    recount(): void;
     /** Read the state again and re-arm the next boundary: an option changed mid-play. */
     observe(): void;
 }

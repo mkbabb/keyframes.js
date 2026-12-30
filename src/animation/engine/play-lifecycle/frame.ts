@@ -10,7 +10,7 @@
  * reduced-motion snap). `renderFrame` is a module-internal cross-file export
  * (kept `export`, barrel-EXCLUDED — consumed by `playFrame`).
  */
-import { reverse, shouldReverse } from "./events";
+import { shouldReverse } from "./events";
 import { snapToReducedMotion } from "./strategies";
 import { resolvePlay, settle } from "./transport";
 import { FRAME_RATE } from "../../internal/leaves";
@@ -49,11 +49,10 @@ const delayPending = <V extends Vars>(anim: KeyframesAnimation<V>): boolean =>
  * nothing). `animationstart` fires when the active phase begins, as in CSS.
  */
 export function onStart<V extends Vars>(anim: KeyframesAnimation<V>): void {
-    anim._playback.reversed = false;
-
-    if (shouldReverse(anim.options.direction, anim._playback.iteration)) {
-        reverse(anim);
-    }
+    // The iteration opens in its own direction. The flag is set, not flipped
+    // through `reverse()`: that is a caller's turn mid-iteration, which moves
+    // the clock and tells the compositor's follower, and nothing has run yet.
+    anim._playback.reversed = shouldReverse(anim.options.direction, anim._playback.iteration);
 
     if (anim.options.fillMode === "backwards" || anim.options.fillMode === "both") {
         anim.fillBackwards();
