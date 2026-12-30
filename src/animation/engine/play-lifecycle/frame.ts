@@ -203,6 +203,9 @@ function advanceBody<V extends Vars>(
         // 8 s against its 8000 ms sibling and drifted out of phase.
         const nextStart = anim._playback.startTime! + anim.options.duration;
         onEnd(anim);
+        // A boundary listener called `stop()` or `reset()`: the play is over, so
+        // no next iteration opens.
+        if (!anim._playback.started) return anim._playback.t;
         anim._playback.t = anim.options.duration;
         if (!anim._playback.done) {
             anim._playback.carriedStartTime = nextStart;
@@ -252,7 +255,7 @@ function renderFrame<V extends Vars>(
     anim: KeyframesAnimation<V>,
     t: number,
 ): boolean {
-    if (anim._playback.paused) {
+    if (anim._playback.paused || !anim._playback.started) {
         return false;
     }
 
