@@ -8,9 +8,7 @@
  * `.class { animation: name … }` style rule, and reconstructing each rule via
  * the EXISTING `resolveKeyframes` pipeline. The sibling `ingest.ts` owns the
  * mid-flight TEMPORAL takeover (`adoptRunning` / the continuity seed), which
- * CONSUMES this module's `resolveLiveKeyframes`. Pure extraction — zero
- * behaviour change; `ingest.ts` re-exports this surface so the barrel +
- * `proof:ingest-replay` import set is unchanged.
+ * CONSUMES this module's `resolveLiveKeyframes` and re-exports this surface.
  *
  * ── BOUNDARY: HEAVY (value.js-bearing). It statically imports `./engine`
  * (`CSSKeyframesAnimation`) and `./adapter` (`resolveKeyframes`), both of which
@@ -25,11 +23,8 @@
  *           `CORS_SKIP` diagnostic, never a silent drop.
  *   • S3 — the honesty surface: every refusal is a typed `Diagnostic` row.
  *
- * VJ-9 TRIPWIRE (recorded, NOT a gate). The ingest ships on the SHIPPED value.js
- * `cssText → resolveKeyframes` contract; VJ-9 FULL partial-input totality (every
- * malformed third-party rule parses totally, never throws) is OPEN, so until it
- * publishes a rule whose `cssText` derails the parser surfaces as a
- * `PARSE_ERROR` row (the per-rule `try/catch` below), never an uncaught throw.
+ * A rule whose `cssText` derails the parser surfaces as a `PARSE_ERROR` row (the
+ * per-rule `try/catch` below), never an uncaught throw (value.js VJ-9 is open).
  */
 
 import { CSSKeyframesAnimation } from "../engine";

@@ -69,8 +69,13 @@ describe("the names a live rule's `animation` declares", () => {
         return resolveLiveKeyframes([style.sheet!]).animations.get(name)!.animation.options;
     };
 
-    it("a word inside a function's arguments names nothing", () => {
+    it("a word inside a quoted name, or inside a function, names nothing", () => {
+        expect(optionsOf('animation: "to end now" 7s', "end").duration).not.toBe(7000);
         expect(optionsOf("animation: other 7s steps(4, end)", "end").duration).not.toBe(7000);
+    });
+
+    it("a quoted name links", () => {
+        expect(optionsOf('animation: "pulse" 7s', "pulse").duration).toBe(7000);
     });
 
     it("the name itself still links", () => {

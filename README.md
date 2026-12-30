@@ -884,7 +884,7 @@ Positions: a number (absolute ms), `"+=n"` / `"-=n"` (relative to the insertion 
 
 ### `viewTransition`
 
-The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload); PRM routes through the ONE `withReducedMotion` gate (mutate directly, settle).
+The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload); Under `prefers-reduced-motion: reduce` the change is a 160 ms cross-fade of the page as one image, with nothing moving.
 
 ```ts run
 // Off-platform (no `document.startViewTransition`, no shared pairs) it degrades
@@ -896,7 +896,7 @@ vt.backend; // => "immediate"
 await vt.finished; // never rejects — a skipped/aborted transition settles cleanly
 ```
 
-Options: `types` (typed same-doc VT), `shared` (`[from, to]` `flipShared` fallback pairs — `backend: "flip"`), `duration`/`timingFunction` (the fallback play), `fallback` (`"flip"` | `"none"` | a custom async runner), `respectReducedMotion` (default `true` — PRM snaps to `"immediate"`). The `backend` is `"view-transition"` (native), `"flip"` (the `flipShared` fallback), or `"immediate"` (bare mutate). Its zero-runtime CSS twin is [`compileToViewTransition`](#compiletoviewtransition).
+Options: `types` (typed same-doc VT), `shared` (`[from, to]` `flipShared` fallback pairs — `backend: "flip"`), `duration`/`timingFunction` (the fallback play), `fallback` (`"flip"` | `"none"` | a custom async runner), `respectReducedMotion` (default `true`: under an active query no element keeps its `view-transition-name`, the page's own `::view-transition-*` animations do not run, and the old page cross-fades into the new; without View Transitions the `to` side of each `shared` pair fades in, and a custom `fallback` runner is not called). The `backend` is `"view-transition"` (native), `"flip"` (the `flipShared` fallback, or its fade under reduced motion), or `"immediate"` (bare mutate). Its zero-runtime CSS twin is [`compileToViewTransition`](#compiletoviewtransition).
 
 ### `compileToViewTransition`
 

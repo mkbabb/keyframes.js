@@ -165,7 +165,7 @@ describe("Q.WB1 — emerging-css-resolve-P2 (Phase-2 element-aware)", () => {
     });
 
     it("if(style(--p: v)) compares values, not their spelling", () => {
-        const widthUnder = (live: string, query: string): string => {
+        const widthUnder = (live: string, query: string): string | undefined => {
             const el = document.body.appendChild(document.createElement("div"));
             el.style.setProperty("--p", live);
             const anim = new CSSKeyframesAnimation({ duration: 1000 }).fromString(
