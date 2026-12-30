@@ -118,6 +118,14 @@
 :root {
     color-scheme: light;
 
+    /* The corners, set once: a control's end is round, a surface (card, sheet,
+       menu, popover, dialog) has a generous corner and a mark (a badge, a
+       keycap) a soft one. Glass 11.4's own defaults are 6, 10 and 4 px. Every
+       other corner role is glass's, read from these three. */
+    --radius-control: var(--radius-stadium);
+    --radius-surface: 20px;
+    --radius-mark: 8px;
+
     /* Instrument Serif ships ONE weight (400); glass-ui's display rungs default to
        600, so a synthesized bold rendered a mushy smeared hero. With synthesis off,
        a weight the face does not ship falls back to the TRUE face (the honest ink),
