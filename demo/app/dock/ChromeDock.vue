@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import "@styles/dock-swap.css";
-import { useDockTip } from "@composables/useDockTip";
 import { computed, inject, nextTick, ref, watch, useTemplateRef, type Component } from "vue";
 import { CONTROLS_PANE_HOVER_KEY } from "@components/instrument/transport/injectionKeys";
 import { useMediaQuery } from "@vueuse/core";
@@ -73,8 +72,6 @@ import {
 // unreachable, and a Select's own vocabulary is what a Select consumes.
 // Recorded, not silently dropped.
 
-/** The seats' tooltips open for a hovering pointer only, never on a tap (K-4). */
-const dockTip = useDockTip();
 
 // The popup mutex and re-expand watch keep this dock open while one of its own
 // popovers owns interaction.
@@ -492,7 +489,7 @@ defineExpose({ openSceneList });
                              not offered there (owner [110]: Home on Home is not
                              an option). -->
                         <template v-if="!isHome">
-                            <Tooltip :disabled="!dockTip">
+                            <Tooltip>
                                 <TooltipTrigger as-child>
                                     <DockControl shape="icon" aria-label="Home" data-dock-home @pointerenter="warmHome" @pointerdown="warmHome" @focus="warmHome" @click="emit('switchScene', homeScene.id)">
                                         <component :is="homeScene.icon" class="dock-glyph" aria-hidden="true" />
@@ -585,7 +582,7 @@ defineExpose({ openSceneList });
                         <template v-if="showSurfaceItems">
                             <DockSeparator />
                             <DropdownMenu v-model:open="surfaceMenuOpen">
-                                <Tooltip :disabled="!dockTip">
+                                <Tooltip>
                                     <TooltipTrigger as-child>
                                         <DockTrigger
                                             ref="surfaceTrigger"
@@ -640,7 +637,7 @@ defineExpose({ openSceneList });
                              sun-to-moon toggle at the dock's control cell. Its
                              name is the state it sets and stays put; `aria-pressed`
                              says whether it is on. -->
-                        <Tooltip :disabled="!dockTip">
+                        <Tooltip>
                             <TooltipTrigger as-child>
                                 <DarkModeToggle size="dock" aria-label="Dark mode" data-dock-theme />
                             </TooltipTrigger>
@@ -695,7 +692,7 @@ defineExpose({ openSceneList });
                      coarse-scale box (54 px) widened the fold to a 70x60 oval,
                      where the cell keeps it the circle the producer draws. -->
                 <template #collapsed>
-                    <Tooltip :disabled="!dockTip">
+                    <Tooltip>
                         <TooltipTrigger as-child>
                             <DockControl aria-label="Scene" @focus="onCollapsedFocus">
                                 <component :is="currentIcon" :live="scenePlaying" class="dock-glyph" aria-hidden="true" />

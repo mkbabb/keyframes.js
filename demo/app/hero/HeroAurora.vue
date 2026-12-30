@@ -258,23 +258,8 @@ useEventListener(document, "visibilitychange", () => {
    its `@supports` fallback) only ever restated what `fixed inset-0` already
    guarantees in every engine that ever shipped. One DOM node fewer, and this
    class survives as the a11y hook. */
-/* FORTY-SIXTH E1 (J6) — the wash arrives by a fade: from opacity 0 to its own
-   rest (whatever glass's ceiling sets on this element), over 200 ms. Its chunk
-   resolves after first paint, and it popped in whole in one frame. Under
-   reduced motion it is the same fade (the motion law: reduced motion is a
-   fade, never a cut). It is a CSS animation again: glass 11.1.1 stills only
-   its own motion under reduced motion, so this unlayered rule keeps its clock
-   there (it was a Web Animation while glass's reset shortened every CSS
-   animation to 0.01 ms). Its way out is useBackdropLeave's. */
-.hero-aurora {
-    animation: hero-aurora-in 200ms var(--ease-out);
-}
-@keyframes hero-aurora-in {
-    from {
-        opacity: 0;
-    }
-}
-
+/* The wash arrives by a fade from clear, under reduced motion too: glass's
+   Aurora fades its root in. Its way out is useBackdropLeave's. */
 @media (forced-colors: active) {
     .hero-aurora {
         display: none;

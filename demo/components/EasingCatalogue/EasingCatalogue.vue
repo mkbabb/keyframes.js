@@ -1463,7 +1463,7 @@ watch(
 }
 /* owner-1112 (item 9) — the selected name is marked by ink alone, at the same
    weight as its siblings (restraint: options are not bold). The weight is
-   glass's: since 11.1.1 a selected ToggleGroupItem keeps its resting 500. */
+   glass's: a selected ToggleGroupItem keeps its resting 500. */
 .specimen-tile[data-state="on"] .tile-name {
     color: var(--foreground);
 }

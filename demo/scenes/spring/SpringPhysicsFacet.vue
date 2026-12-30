@@ -529,7 +529,7 @@ const onPresetSelect = (
     .bake-glyph > * {
         transition:
             opacity var(--duration-normal, 240ms) ease,
-            scale var(--duration-normal, 240ms) var(--ease-cartoon-punch);
+            scale var(--spring-panel-duration) var(--spring-panel);
     }
     .bake-glyph__done,
     .bake-glyph[data-done] .bake-glyph__rest {

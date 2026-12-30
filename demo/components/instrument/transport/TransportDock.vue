@@ -78,7 +78,7 @@
                      scale are gone. The rainbow fill is the scene's identity
                      colour (kept, §0dm); a DockControl accent tone is the glass
                      half (O-59). -->
-                <Tooltip :disabled="!dockTip">
+                <Tooltip>
                     <TooltipTrigger as-child>
                         <DockControl
                             shape="icon"
@@ -202,7 +202,7 @@
                          is what the start screen's copy asks for. -->
                     <template v-if="!startScreen && !sheetHoldsExtras">
                     <DockSeparator />
-                    <Tooltip :disabled="!dockTip">
+                    <Tooltip>
                         <TooltipTrigger as-child>
                             <DockControl shape="icon" aria-label="Reset animation" @click="() => { resetIconSpin(); emit('reset', false); }">
                                 <span ref="resetIconEl" class="inline-flex">
@@ -224,7 +224,7 @@
                          the press. -->
                     <template v-if="phoneDock && controlsSeat">
                         <DockSeparator />
-                        <Tooltip :disabled="!dockTip">
+                        <Tooltip>
                             <TooltipTrigger as-child>
                                 <DockControl
                                     shape="icon"
@@ -251,7 +251,6 @@
 
 <script setup lang="ts">
 import "@styles/dock-swap.css";
-import { useDockTip } from "@composables/useDockTip";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
 import {
@@ -287,9 +286,6 @@ import { useIconSpin } from "./composables/useIconSpin";
 import { PLAY_FILL } from "./playFill";
 import TransportScrub from "./TransportScrub.vue";
 import type { StoredAnimationGroupControlOptions } from "@state";
-
-/** The seats' tooltips open for a hovering pointer only, never on a tap (K-4). */
-const dockTip = useDockTip();
 
 const dockRef = useTemplateRef<InstanceType<typeof GlassDock>>("dockRef");
 

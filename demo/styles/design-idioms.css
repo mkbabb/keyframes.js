@@ -74,68 +74,6 @@
     --rail-tint-lane: 34%;
 }
 
-/* The demo-owned :focus-visible contract — the SINGLE keyboard-focus affordance
-   for the demo's own BESPOKE focusables (glass-ui's own controls carry the
-   producer's `.focus-ring` and are never re-skinned here: root-styling law).
-
-   KF-KE-30 — WHY THE NAME IS `kf-` PREFIXED, and not `focus-ring`. glass-ui 7.0.0
-   ships a REALIZED `.focus-ring:focus-visible` inside `@layer components`
-   (`styles/utilities/base.css`): `outline: none; border-radius: var(--radius-pill);
-   box-shadow: var(--focus-ring-shadow)`. The demo's same-named rule sits OUTSIDE
-   any layer, so it won the `box-shadow` — but it declares no radius, so the
-   producer's `border-radius: var(--radius-pill)` kept binding on every demo host
-   wearing the bare class, including four RECTANGULAR ones. An unlayered shadow
-   that overrides one declaration and silently inherits another is the collision,
-   not the fix. Renaming the demo's rule takes its hosts OFF the producer's
-   selector entirely (the only mechanism that detaches the radius binding without
-   fighting the producer per-site), and it is the ONE class rename this wave
-   makes — minted under G-W6-5's shown-collision test, never as part of a blanket
-   rename (MISSED-H).
-
-   The forced-colors arm below is NOT decoration: glass's `a11y-overrides.css`
-   restores a real `outline` for `.focus-ring:focus-visible` (box-shadow does not
-   paint in forced-colors), and a renamed class no longer joins that list. The
-   demo carries its own restoration so the indicator survives the rename —
-   G-W6-6's "visible indicator in ordinary AND forced-colors", both arms.
-
-   KF-CE-46 — the register, said truly. `:focus-visible` is a UA heuristic, NOT a
-   synonym for "keyboard-only": a pointer-focused TEXT-ENTRY surface matches it,
-   by design and in every engine. The former wording ("pointer focus stays quiet
-   — pixel-isomorphic for the mouse case") was false about text entry, and it is
-   what the former cartoon focus-lift was measured against (CSSCodeEditor's
-   Monaco focuses a hidden textarea, so that host lit on a pointer click). The
-   contract is: this ring follows `:focus-visible` — quiet for pointer-focused
-   BUTTONS, lit for pointer-focused TEXT ENTRY. X-DS pass 1 (KF-P1-06): the
-   card-wide lift to the 3-layer cartoon stamp on a focused descendant is
-   DELETED; the field's own ring is the focus signal, and a card's elevation
-   never changes on focus. */
-.kf-focus-ring:focus-visible {
-    box-shadow: var(--focus-ring-shadow);
-    outline: none;
-}
-
-/* G-KFW9-9 / K-5 — RE-DERIVED at X.KF.W13.c (2026-09-20), and recorded HERE
-   because the banked act is ONE act over two sheets and a silent single-file
-   edit is the violation the lock names. The pair was one rule shape in two
-   files; it is no longer one object. `playback-idiom.css`'s
-   `.btn-playback:focus-visible` is DELETED in this same commit — its hosts are
-   producer `Button`s that already wear glass's own `focus-ring`, so it was
-   redundant in ordinary mode and, unlayered and later in the cascade, it erased
-   the producer's forced-colors outline. THIS half is neither redundant nor
-   defeating: its eleven hosts are bespoke non-`Button` surfaces that NO producer
-   selector matches (the KF.W6 rename above is exactly what took them off
-   `.focus-ring`), and the arm below supplies the system outline itself. Deleting
-   it would remove the only indicator those hosts have. K-5's stated ground —
-   *both copies defeat the producer's outline* — has therefore LAPSED here, and
-   only here; the rule stays, by KF.W6's ruling above and by this re-derivation
-   (receipt: `evidence/W13/c-op5-rederivation.md`). */
-@media (forced-colors: active) {
-    .kf-focus-ring:focus-visible {
-        outline: 2px solid Highlight;
-        outline-offset: 2px;
-    }
-}
-
 /* icon-{xs,sm,md,lg} — the icon-sizing @utility family (61 call-sites used to
    resolve to nothing, all computing at Lucide's default 24px). Differentiates
    xs(14) < sm(16) < md(20) < lg(24); the nested `& svg { size-N }` sizes the
@@ -419,7 +357,7 @@
     transform: rotate(90deg);
 }
 /* Reduced motion: the chevron does not turn; its two faces cross-fade, as
-   glass's own disclosure chevrons do from 11.1.2 (a turn is a spin, and a turn
+   glass's own disclosure chevrons do (a turn is a spin, and a turn
    at once is a cut). */
 @media (prefers-reduced-motion: reduce) {
     .disclosure-chevron,
@@ -554,8 +492,8 @@
     --tw-enter-opacity: 0;
     --tw-enter-translate-x: 0.5rem;
 }
-/* Reduced motion: the panel fades in where it rests (glass 11.1.1 no longer
-   stills this rule, so its slide is taken out here). */
+/* Reduced motion: the panel fades in where it rests (its slide is the
+   site's own, so it is taken out here). */
 @media (prefers-reduced-motion: reduce) {
     [data-surface-panel][data-state="active"] {
         --tw-enter-translate-x: 0;
@@ -569,8 +507,7 @@
     outline: none;
 }
 [data-surface-panel]:focus-visible {
-    outline: var(--focus-ring-width, 2px) solid
-        color-mix(in srgb, var(--focus-ring-color) 45%, transparent);
+    outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color);
     outline-offset: calc(-1 * var(--focus-ring-width, 2px));
     border-radius: var(--radius-card);
 }

@@ -1,7 +1,7 @@
 /**
  * Waits for glass surfaces to finish leaving.
  *
- * glass (11.1.1) dispatches `leave-finished` from a surface's content element
+ * glass dispatches `leave-finished` from a surface's content element
  * once its exit's last frame has run: a dialog, sheet, popover, menu, select,
  * tooltip or toast. Those content elements carry `data-leave-key`, and one
  * that is leaving reads `data-state="closed"`. A leave turned back by a reopen

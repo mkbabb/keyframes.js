@@ -115,8 +115,9 @@
     </EditorShell>
     <!-- UIA-KF-001/002 — the ONE toast surface: glass's Toaster (fixed on the
          --z-toast layer), mounted here, above every scene key, so a toast
-         raised just before a scene switch survives it. -->
-    <Toaster />
+         raised just before a scene switch survives it. On a phone's narrow
+         window it stands at the top: the transport dock is at the foot. -->
+    <Toaster :position="narrow ? 'top-right' : 'bottom-right'" />
     <!-- A2-KE-L1-15 (c) — the document-level singleton (the rainbow-gradient
          paint server the ribbon's Apply glyph strokes): the app's, mounted
          ONCE here. It rode the super-keyed controls group, so every scene
@@ -176,6 +177,7 @@ import { ChromeDock, MbabbMenu } from "@app/dock";
 // DP-02 (CC-03) — the root tooltip provider (see the template wrap). The
 // Glass-7/reka root-provider pattern; demo-owned, no Glass ask.
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
+import { useMediaQuery } from "@vueuse/core";
 import { Toaster } from "@mkbabb/glass-ui/toast";
 
 import type { AnimationGroup } from "@mkbabb/keyframes.js";
@@ -454,6 +456,9 @@ const {
     getRunSceneSwitch: () => runSceneSwitch,
 });
 
+/** Glass's own phone width for its toasts (`sm`). */
+const narrow = useMediaQuery("(max-width: 639px)");
+
 // Native View Transitions wrap the (synchronous) scene-id mutation; the no-VT
 // path falls through to the SpringProgress cross-dissolve unchanged, and focus
 // routes to the scene host on `finished` (a11y). Every scene-nav entry (the dock
@@ -537,26 +542,18 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
     --vt-duration: var(--route-lateral-clock);
     --vt-ease: var(--route-lateral-spring);
     /* The swap's fades, delays and the fold's trade (dock-swap.css,
-       page-swap.css) keep the length the lateral clock had on glass 11.1.1:
-       from 11.1.2 that clock runs the dock spring to its end (0.43 s), and a
-       trade read off it would begin only after the glide's middle. The glides
+       page-swap.css) keep a length of their own: a trade read off the route's
+       clock would begin late whenever glass lengthens that clock. The glides
        keep `--vt-duration`. */
     --kf-swap-clock: calc(0.21s * var(--motion-tempo));
 }
 /* FORTY-SIXTH A (reduced motion is a fade, never a cut) — under reduced
    motion a swap is one fade of the page (useSceneTransition), so nothing in
    it is named: a named element would stand at its new place at once, its two
-   images over each other (glass's reduced-motion sheet sets each group's
-   animation to none). */
+   images over each other (glass's reduced-motion sheet stills each group). */
 @media (prefers-reduced-motion: reduce) {
     :global(:root:active-view-transition-type(kf-page) *) {
         view-transition-name: none !important;
-    }
-    /* The new page's image waits unseen for its fade, which starts once the
-       transition is ready: without this it stood at full strength in the
-       frame before the fade (read 1, then 0, then rising). */
-    :global(:root:active-view-transition-type(kf-page)::view-transition-new(root)) {
-        opacity: 0;
     }
 }
 

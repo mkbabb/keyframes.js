@@ -11,8 +11,8 @@
  *      running (a cold Home) it mounts at once.
  *   2. Under `prefers-reduced-motion: reduce` a page change is still a View
  *      Transition, typed only as the site's page change (`kf-page`, never
- *      lateral), and once it is ready the new page's image fades
- *      in by an animation of its own (opacity only). The dispatch used to
+ *      lateral), and its one fade is glass's cross-fade of the two pages.
+ *      The dispatch used to
  *      snap there: no transition, the docks and the die changed between two
  *      frames.
  *   3. The press is answered: only a closing list, menu or dialog holds the
@@ -23,6 +23,8 @@
  * jsdom has no View Transitions: the platform call, `:active-view-transition`
  * and the frame clock are stubbed, as the browser would answer them.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { defineComponent, h, nextTick, ref, type Ref } from "vue";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -189,7 +191,7 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
 });
 
 describe("2. under reduced motion a page change is a fade of the page", () => {
-    it("runs a View Transition typed only kf-page and fades the new page's image in once it is ready", async () => {
+    it("runs a View Transition typed only kf-page, and leaves its one fade to glass's sheet", async () => {
         const media = (query: string) => ({
             matches: query.includes("prefers-reduced-motion: reduce"),
             media: query,
@@ -237,11 +239,14 @@ describe("2. under reduced motion a page change is a fade of the page", () => {
         await flushPromises();
         expect(calls, "the platform's View Transition, typed only as the site's page change (not lateral)").toHaveLength(1);
         expect(calls[0]?.types).toEqual(["kf-page"]);
-        expect(animate).toHaveBeenCalledTimes(1);
-        const [keyframes, options] = animate.mock.calls[0] ?? [];
-        expect(options.pseudoElement).toBe("::view-transition-new(root)");
-        expect(keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }]);
-        expect(options.duration).toBeGreaterThanOrEqual(100);
-        expect(options.duration).toBeLessThanOrEqual(200);
+        // Glass's sheet cross-fades the two pictures (added, so what both pages
+        // share holds still); a second fade of the site's own over it drew the
+        // shared page brighter for a moment. The fade itself, frame by frame:
+        // test/e2e/reduced-swap.spec.mjs.
+        expect(animate).not.toHaveBeenCalled();
+        const sheet = readFileSync(join(process.cwd(), "node_modules/@mkbabb/glass-ui/dist/styles/view-transition.css"), "utf8");
+        const reduced = sheet.slice(sheet.indexOf("@media (prefers-reduced-motion: reduce)"));
+        expect(reduced).toMatch(/::view-transition-old\(\*\)\{animation-name: gl-vt-route-out;/);
+        expect(reduced).toMatch(/::view-transition-new\(\*\)\{animation-name: gl-vt-route-in;/);
     });
 });

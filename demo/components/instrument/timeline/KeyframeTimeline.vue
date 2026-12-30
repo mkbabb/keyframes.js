@@ -11,7 +11,7 @@
                 <LaneTrack
                     ref="trackRef"
                     :class="[
-                        'kf-focus-ring timeline-track relative h-12 rounded-[var(--radius-field)] border border-border bg-muted cursor-pointer select-none overflow-x-clip overflow-y-visible touch-pan-y',
+                        'focus-ring timeline-track relative h-12 rounded-[var(--radius-field)] border border-border bg-muted cursor-pointer select-none overflow-x-clip overflow-y-visible touch-pan-y',
                     ]"
                     :data-empty="stops.length === 0 ? 'true' : undefined"
                     scrub-label="Playhead — scrub the animation"
@@ -33,7 +33,7 @@
                         <div
                             v-for="stop in stops"
                             :key="stop.id"
-                            class="kf-focus-ring timeline-stop absolute top-1/2 z-controls cursor-grab"
+                            class="focus-ring timeline-stop absolute top-1/2 z-controls cursor-grab"
                             :data-born="bornIds.has(stop.id) ? '' : undefined"
                             :data-state="restingId === stop.id ? 'current' : undefined"
                             :aria-current="restingId === stop.id ? 'true' : undefined"
@@ -645,8 +645,8 @@ defineExpose({
     .timeline-stop[data-state="current"] {
         scale: 1;
     }
-    /* A stop born after the pane opened fades in at its size (glass 11.1.1 on
-       no longer stills this rule's scale under reduced motion). */
+    /* A stop born after the pane opened fades in at its size (glass does
+       not still this rule's scale under reduced motion). */
     .timeline-stop[data-born] {
         animation-name: timeline-stop-fade-in;
     }

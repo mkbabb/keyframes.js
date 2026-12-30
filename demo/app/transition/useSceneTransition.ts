@@ -56,12 +56,11 @@ import { surfacesLeft } from "@utils/surfacesLeft";
  * FORTY-SIXTH A (the motion law: reduced motion is a fade, never a cut) —
  * under `prefers-reduced-motion: reduce` the swap is still a View Transition,
  * typed only `kf-page` (not lateral) and with nothing named but the page (App.vue unnames every element
- * for it): the new page fades in over the old, opacity only, over
- * REDUCED_FADE_MS (`fadeInPage`). kf's dispatch used to snap there
- * (`respectReducedMotion`, its default), so the docks, the transport and the
- * die changed between two frames. The fade is an animation of the new page's
- * image (WAAPI): glass's reduced-motion sheet sets every View-Transition
- * pseudo-element's CSS animation to `none`.
+ * for it): the two pages cross-fade in place, opacity only. The fade is
+ * glass's (view-transition.css: every transition's two pictures cross over
+ * 150 ms under reduced motion, added, so what both pages share holds still).
+ * kf's dispatch used to snap there (`respectReducedMotion`, its default), so
+ * the docks, the transport and the die changed between two frames.
  *
  * a11y MANDATORY: View Transitions morph layout but do not manage focus. On
  * `finished` we route focus to the new scene's host container (`tabindex="-1"`),
@@ -135,7 +134,6 @@ export function useSceneTransition(opts: {
             performance.measure("scene-swap:commit", { start: commit });
         }, { types: reduced ? [PAGE_TRANSITION] : ["lateral", PAGE_TRANSITION], respectReducedMotion: false });
         lastSwapBackend.value = backend;
-        if (reduced && backend === "view-transition") void ready.then(fadeInPage);
         // Each gliding dock's window stays where the swap laid it, though
         // glass's fold narrows the box beneath it mid-swap (@app/dock/dockSwap).
         if (!reduced && backend === "view-transition") {
@@ -166,30 +164,8 @@ export function useSceneTransition(opts: {
  */
 export const PAGE_TRANSITION = "kf-page";
 
-/** The reduced-motion swap's one fade: within the canon's band for a surface
- *  that appears (100 to 200 ms), on glass's entrance curve. */
-const REDUCED_FADE_MS = 160;
-
 function prefersReducedMotion(): boolean {
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/** Under reduced motion: the new page's image fades in over the old one,
- *  which stands at full strength beneath it, so what both pages share holds
- *  still and only what changes crosses. */
-function fadeInPage(): void {
-    const root = document.documentElement;
-    const ease = getComputedStyle(root).getPropertyValue("--ease-out").trim() || "ease-out";
-    try {
-        root.animate([{ opacity: 0 }, { opacity: 1 }], {
-            pseudoElement: "::view-transition-new(root)",
-            duration: REDUCED_FADE_MS,
-            easing: ease,
-            fill: "both",
-        });
-    } catch {
-        // An engine without pseudo-element animations: the swap ends at once.
-    }
 }
 
 /** The sign of the move along the dock's scene order (Home first, at 0). */
@@ -208,7 +184,7 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
  * to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
  * KF-P4), which removed the list at full opacity in the frame the swap began:
  * the one pick on the site whose list did not fade. The wait is glass's own
- * word that the leave is over (`leave-finished`, glass 11.1.1), where it used
+ * word that the leave is over (`leave-finished`), where it used
  * to read the exit's animations, and the destination chunk resolves beside it
  * (`Promise.allSettled` in `runSceneSwitch`), so the wait is the list's own
  * fade and no more.

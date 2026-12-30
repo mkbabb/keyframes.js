@@ -676,7 +676,7 @@ describe("X.KF.W11.f (5b) — the facet: trackless preset tiles; the presets are
         expect(style).not.toContain("!important");
         expect(style).toMatch(/\.preset-cell:hover\s*\{[^}]*var\(--color-progress\) 6%/);
         expect(style).toMatch(/\.preset-cell\[aria-checked="true"\]\s*\{[^}]*var\(--color-progress\) 8%/);
-        expect(src).not.toContain("spring-pane");
+        expect(src).not.toMatch(/\bspring-pane\b/);
     });
 
     it("KF-C15-01 — selection is a solid ring; the dashed stroke stays the final-state / target ghost's alone", async () => {

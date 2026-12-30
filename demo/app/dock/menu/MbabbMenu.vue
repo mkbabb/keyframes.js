@@ -12,7 +12,7 @@
              beside the sans 'Home'/scene trigger, not a mono identifier. The
              identifier register stays where the menu names the account as an
              identifier (the "@mbabb · GitHub" row below). -->
-        <Tooltip :disabled="!dockTip">
+        <Tooltip>
             <TooltipTrigger as-child>
                 <DockTrigger ref="mbabbTrigger" for="dropdown" aria-label="@mbabb menu" class="dock-label">@mbabb</DockTrigger>
             </TooltipTrigger>
@@ -315,7 +315,6 @@
 </template>
 
 <script setup lang="ts">
-import { useDockTip } from "@composables/useDockTip";
 // ─────────────────────────────────────────────────────────────────────────────
 // MbabbMenu — the @mbabb dock dropdown (S.D1 · a23 F2 extraction from App.vue).
 //
@@ -353,9 +352,6 @@ defineProps<{
     /** A die is on the stage (the cube, and Home's backdrop): its skins are offered. */
     skins?: boolean;
 }>();
-
-/** The seats' tooltips open for a hovering pointer only, never on a tap (K-4). */
-const dockTip = useDockTip();
 
 // This menu's own open state. It stays a `defineModel` — glass-ui 7.0.0's
 // `DropdownMenu` declares `open`/`defaultOpen` as `{ type: Boolean, default:
@@ -463,7 +459,7 @@ let shortcutsReturn: HTMLElement | null = null;
 // LAST-TEN KF-28 — from the menu, the dialog arrives once the menu has gone:
 // the menu's exit and the dialog's entrance overlapped (~3 frames of both
 // legible). The wait is the menu's own leave, ended by glass's
-// `leave-finished` (glass 11.1.1), as the scene swap waits on a closing Select
+// `leave-finished`, as the scene swap waits on a closing Select
 // (useSceneTransition). `dialogPending` (declared with the open states)
 // holds the dock open and keeps the menu's focus return declined across it.
 async function afterMenuExit(): Promise<void> {

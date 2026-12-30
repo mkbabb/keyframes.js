@@ -333,7 +333,7 @@ const onLaneKeydown = (index: number, e: KeyboardEvent) => {
     background: color-mix(in srgb, var(--ball-tone) 55%, transparent);
 }
 /* Reduced motion: the grip says hover and hold by its tone alone, which
-   fades; it keeps its length (glass 11.1.1 no longer stills this rule's
+   fades; it keeps its length (glass does not still this rule's
    transform). */
 @media (prefers-reduced-motion: reduce) {
     .seq-lane-handle::after,
@@ -354,13 +354,13 @@ const onLaneKeydown = (index: number, e: KeyboardEvent) => {
 }
 :deep(.seq-lane-scrub:focus-visible) .seq-lane-scrub-ball,
 .seq-lane-handle:focus-visible::after {
-    box-shadow: var(--focus-ring-shadow);
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: 2px;
 }
 @media (forced-colors: active) {
     :deep(.seq-lane-scrub:focus-visible) .seq-lane-scrub-ball,
     .seq-lane-handle:focus-visible::after {
-        outline: 2px solid Highlight;
-        outline-offset: 2px;
+        outline-color: Highlight;
     }
 }
 </style>

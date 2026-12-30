@@ -81,7 +81,7 @@ const boxHeight = computed(() => height.value);
     transition: height var(--duration-fast) var(--ease-standard);
 }
 /* Reduced motion: the box takes its new height at once, with no travel (glass
-   11.1.1 on no longer stills this rule there). */
+   does not still this rule there). */
 @media (prefers-reduced-motion: reduce) {
     .timeline-frame {
         transition-duration: 0s;

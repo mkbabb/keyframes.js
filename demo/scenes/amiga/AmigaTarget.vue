@@ -52,7 +52,7 @@
              on-device. -->
         <canvas
             ref="canvas"
-            class="amiga-canvas kf-focus-ring h-full w-full"
+            class="amiga-canvas focus-ring h-full w-full"
             :class="{ 'amiga-canvas--unavailable': roomFailed }"
             role="group"
             :aria-label="

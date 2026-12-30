@@ -55,15 +55,12 @@
                                  the rail ran 8 px inside the label/field column KF-C6-01
                                  aligned; it now spans the column edge to edge. -->
                             <!-- R-close-1 — the model is the rAF-polled read-back
-                                 alone. glass 11.1.0's Slider holds the value under
+                                 alone. Glass's Slider holds the value under
                                  the hand from press to release and follows the model
                                  again from where the hand left it, so the rail no
                                  longer seats itself from the gesture. -->
-                            <!-- The scrub takes glass's larger touch band
-                                 (`.scrub-rail`, playback-idiom.css; coarse
-                                 pointers only; the look is unchanged). -->
                             <Slider
-                                class="py-2 scrub-rail"
+                                class="py-2"
                                 variant="scrubber"
                                 aria-label="Scrub animation timeline"
                                 :value-text="() => timeReadout"

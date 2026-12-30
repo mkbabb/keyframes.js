@@ -48,7 +48,7 @@
 ::view-transition-old(kf-page-sheet),
 ::view-transition-new(kf-page-sheet) {
     backdrop-filter: var(--glass-blur-floating);
-    border-radius: var(--radius-3xl);
+    border-radius: var(--radius-surface);
 }
 
 :root:active-view-transition-type(kf-page) .start-screen {

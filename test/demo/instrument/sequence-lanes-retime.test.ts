@@ -9,7 +9,7 @@
  *              390 over a 120 px drag). The axis now holds still for the drag.
  *   UIA-KF-317 a held handle says it is held (`data-dragging`).
  *   UIA-KF-313 the focus ring is on the grip and the ball, not on the square
- *              hit hosts (no `kf-focus-ring` on the hosts).
+ *              hit hosts (no `focus-ring` on the hosts).
  *   UIA-KF-317 (X.KF.W13X.dh2, the preview limb) a SETTLED re-time — a drag
  *              released, a key step — asks the stage to run the retimed row
  *              once (`source.preview`); a held drag never does (served
@@ -142,7 +142,7 @@ describe("UIA-KF-313 — the ring sits on the control's own shape", () => {
     it("puts no box ring on the square hit hosts", () => {
         const { wrapper } = mountLanes();
         for (const host of wrapper.findAll('[role="slider"]')) {
-            expect(host.classes()).not.toContain("kf-focus-ring");
+            expect(host.classes()).not.toContain("focus-ring");
         }
         wrapper.unmount();
     });

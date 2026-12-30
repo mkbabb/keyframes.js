@@ -190,16 +190,16 @@ describe("G-KFW13-1 — the dock is held by the MENU, not by a prop from the App
             await nextTick();
             await nextTick();
             expect(dock.vm.isHeld).toBe(false);
-            // glass 11.1.4: the close sends focus back to the trigger once it
-            // has painted, and the dock stays open while focus rests inside it
-            // (its focusin clears the idle timer; its focusout starts it).
+            // The close sends focus back to the trigger once it has painted.
+            // The mouse that opened the menu still rests on the dock, and
+            // holds it open (glass's own rule); the returned focus does not.
             expect(document.activeElement).toBe(trigger.element);
             vi.advanceTimersByTime(7_000);
             await nextTick();
             expect(dock.vm.expanded).toBe(true);
-            // Focus leaves the dock: with the menu's hold gone, the one idle
-            // window (6000 ms) runs to the collapse.
-            (trigger.element as HTMLElement).blur();
+            // The mouse moves off the dock: with the menu's hold gone, the idle
+            // window (6000 ms at most) runs to the collapse.
+            window.dispatchEvent(new window.PointerEvent("pointermove", { pointerType: "mouse", clientX: 600, clientY: 600 }));
             vi.advanceTimersByTime(7_000);
             await nextTick();
             expect(dock.vm.expanded).toBe(false);

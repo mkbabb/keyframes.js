@@ -722,7 +722,7 @@ const atFull = shallowRef(false);
 // (glass's own exit slides a sheet with detents off on its spring). The fade
 // is a Web Animation: it turns round from the opacity it has, and the close
 // waits on it. It runs on glass's `--sheet-fade` on the sheet's root, which
-// the plate and glass's frost under it both paint at (glass 11.1.4), so the
+// the plate and glass's frost under it both paint at, so the
 // two never part. Reduced motion leaves by the same fade, shorter, and arrives
 // by glass's own: there glass fades a sheet with detents in where it stands,
 // the plate and its frost on one clock.

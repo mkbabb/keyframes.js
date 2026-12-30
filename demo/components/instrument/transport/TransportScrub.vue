@@ -2,11 +2,11 @@
     <!-- The phone dock's one scrub: the selected channel's playhead on glass's
          timeline slider, the elapsed range its fill. It carries no "time"
          label (the bar says it); its accessible name is "Time". The face has
-         a definite inline size, so the dock's other seats keep theirs, and it
-         takes glass's larger touch band (`.scrub-rail`) on a coarse pointer.
+         a definite inline size, so the dock's other seats keep theirs; on a
+         coarse pointer glass gives it a 44 px touch band.
          This component is the read-back's render boundary: a playing frame
          re-renders the slider and nothing else in the dock. -->
-    <div class="transport-scrub scrub-rail" @pointerdown.capture="onPointerDown">
+    <div class="transport-scrub" @pointerdown.capture="onPointerDown">
         <Slider
             variant="scrubber"
             aria-label="Time"

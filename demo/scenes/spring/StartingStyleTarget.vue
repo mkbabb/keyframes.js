@@ -429,7 +429,7 @@ const artifactTokens = computed(() =>
 
 /* Reduced motion: the card fades in and out where it rests, at its size, on
    the compiled timing. (KF-SST-13 had left this to glass's reduced-motion
-   rule; glass 11.1.1 stills only its own motion, so this rule keeps the card
+   rule; glass stills only its own motion, so this rule keeps the card
    from travelling.) */
 @media (prefers-reduced-motion: reduce) {
     .discrete-card,

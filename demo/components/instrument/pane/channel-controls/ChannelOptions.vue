@@ -418,10 +418,9 @@ const onEasingPick = (name: string): void => {
     /* LAST-TEN KF-17 / KF-26 — a disclosure, on glass's disclosure spring
        (`--spring-present`), not 300 ms on the standard bezier. */
     --drill-clock: var(--spring-present-duration);
-    /* The content's fades keep the drill's old length (0.2 s): from glass
-       11.1.2 the present spring's clock runs to the spring's end (0.33 s), and
-       fades read off it would grow from 80 and 120 ms to 132 and 198 ms. The
-       rows' height and padding ride the spring on its own clock. */
+    /* The content's fades run on a clock of their own: under reduced motion the
+       spring's clock is 0 and the rows take their height at once, and the
+       fades still run. */
     --drill-fade-clock: calc(var(--duration-fast) * var(--motion-tempo));
     transition: grid-template-rows var(--drill-clock) var(--spring-present);
 }
