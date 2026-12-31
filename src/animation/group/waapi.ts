@@ -10,7 +10,7 @@ import type { Vars } from "../constants";
 import type { CompiledAnimationFrame } from "../compile/frame";
 import type { KeyframesAnimation } from "../engine";
 import { isWAAPIEligible } from "../waapi/eligibility";
-import { toWAAPIKeyframes } from "../waapi/emission";
+import { sharedWAAPIKeyframes } from "../waapi/emission";
 import { toWAAPIOptions } from "../waapi/options";
 import type { AnimationGroup } from "./group";
 import type { AnimationGroupEntry } from "./types";
@@ -73,7 +73,7 @@ export function lowerGroupWAAPI<V extends Vars>(
         for (const entry of verdict.entries) {
             const composite = entry.layer.op;
             handles.push(
-                verdict.target.animate(toWAAPIKeyframes(entry.animation), {
+                verdict.target.animate(sharedWAAPIKeyframes(entry.animation), {
                     ...toWAAPIOptions(entry.animation),
                     composite,
                 }),

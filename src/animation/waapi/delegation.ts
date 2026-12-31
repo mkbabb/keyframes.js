@@ -6,7 +6,7 @@ import type { PlaybackDelegate } from "../engine/playback-state";
 import { onReducedMotionChange, withReducedMotion } from "../internal/reduced-motion";
 import { isWAAPIEligible } from "./eligibility";
 import type { WAAPIEligibility } from "./eligibility";
-import { toWAAPIKeyframes } from "./emission";
+import { sharedWAAPIKeyframes } from "./emission";
 import { toWAAPIOptions } from "./options";
 
 /**
@@ -196,7 +196,7 @@ export async function playWAAPI<V extends Vars>(
     animation: KeyframesAnimation<V>,
     hooks: WAAPIDelegationHooks,
 ): Promise<void> {
-    const keyframes = toWAAPIKeyframes(animation);
+    const keyframes = sharedWAAPIKeyframes(animation);
     const options = toWAAPIOptions(animation);
 
     const waAnimations: globalThis.Animation[] = animation.targets.map(
@@ -303,7 +303,7 @@ export function attachNativeScrollTimeline<V extends Vars>(
         };
     }
 
-    const keyframes = toWAAPIKeyframes(animation);
+    const keyframes = sharedWAAPIKeyframes(animation);
     // A native scroll-driven animation maps its 0→1 progress over the timeline
     // range, NOT wall-clock time — but the easing/direction/fill from the one
     // options builder still shape that progress mapping; `timeline:` swaps the

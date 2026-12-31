@@ -1,6 +1,7 @@
 import { clamp } from "../internal/leaves";
 import type { KeyframesAnimation } from "../engine";
-import type { Vars } from "../constants";
+import type { CompiledAnimationFrame } from "../compile/frame";
+import type { TimingFunction, Vars } from "../constants";
 
 // ── Curvature-adaptive sub-segment densify (Q.WB4) ────────────────────────
 // The best-first, budget-bounded curvature refinement (`densifyInteriorTimes`
@@ -106,5 +107,58 @@ function sampleKeyframes<V extends Vars>(animation: KeyframesAnimation<V>): Keyf
         keyframes.push(keyframe);
     }
 
+    return keyframes;
+}
+
+const easingIds = new WeakMap<TimingFunction, number>();
+let nextEasingId = 0;
+
+const easingId = (fn: TimingFunction): number => {
+    let id = easingIds.get(fn);
+    if (id === undefined) easingIds.set(fn, (id = nextEasingId++));
+    return id;
+};
+
+/**
+ * Everything the emitted keyframes are made from, as text; `undefined` when a
+ * value is read off the page or flips, which text here would not capture.
+ */
+function keyframesKey<V extends Vars>(animation: KeyframesAnimation<V>): string | undefined {
+    const parts: (string | number)[] = [animation.options.duration];
+    for (const frame of animation.frames as CompiledAnimationFrame<V>[]) {
+        parts.push(frame.time.start, frame.time.stop, easingId(frame.timingFunction.fn), frame.timingFunction.css ?? "");
+        for (const property in frame.interpVars) {
+            const { template, slots } = frame.interpVars[property]!;
+            parts.push(property, JSON.stringify(template));
+            for (const slot of slots) {
+                if (slot.kind === "number") parts.push(slot.from, slot.to, slot.unit);
+                else if (slot.kind === "color") parts.push(JSON.stringify(slot.ends));
+                else return undefined;
+            }
+        }
+    }
+    return parts.join("|");
+}
+
+/** Bounded: an editor makes new keyframes on every drag. */
+const MAX_SHARED = 32;
+const shared = new Map<string, Keyframe[]>();
+
+/**
+ * {@link toWAAPIKeyframes} for a play. Animations whose keyframes are equal are
+ * handed one list, which `Element.animate()` only reads: a hundred cards that
+ * move alike serialize their curve once. The caller must not write to it.
+ */
+export function sharedWAAPIKeyframes<V extends Vars>(animation: KeyframesAnimation<V>): Keyframe[] {
+    // One segment is two keyframes, cheaper to write than to look up.
+    if (animation.frames.length < 2) return toWAAPIKeyframes(animation);
+    const key = keyframesKey(animation);
+    if (key === undefined) return toWAAPIKeyframes(animation);
+    let keyframes = shared.get(key);
+    if (keyframes === undefined) {
+        keyframes = toWAAPIKeyframes(animation);
+        if (shared.size >= MAX_SHARED) shared.delete(shared.keys().next().value!);
+        shared.set(key, keyframes);
+    }
     return keyframes;
 }

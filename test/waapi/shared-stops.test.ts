@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { CSSKeyframesAnimation } from "../../src/animation/engine";
 import { toWAAPIKeyframes } from "../../src/animation/waapi";
+import { sharedWAAPIKeyframes } from "../../src/animation/waapi/emission";
 
 const DURATION = 1000;
 const make = (css: string, timingFunction: any = "ease-in-out", duration = DURATION) =>
@@ -65,5 +66,35 @@ describe("the stops of a baked curve", () => {
 
     it("cost nothing where nothing moves", () => {
         expect(offsets(make("0% { opacity: 1 } 50% { opacity: 1 } 100% { opacity: 1 }"))).toEqual([0, 0.5, 1]);
+    });
+});
+
+describe("the keyframes handed to a play", () => {
+    it("are one list for animations that move alike, and equal to their own", () => {
+        const [a, b] = [make(MOVE), make(MOVE)];
+        expect(sharedWAAPIKeyframes(a)).toBe(sharedWAAPIKeyframes(b));
+        expect(sharedWAAPIKeyframes(b)).toEqual(toWAAPIKeyframes(b));
+    });
+
+    it.each([
+        ["a value", () => make(MOVE.replace("-900px", "-901px"))],
+        ["a unit", () => make(MOVE.replaceAll("px", "cm"))],
+        ["a colour", () => make("0% { color: red } 50% { color: lime } 100% { color: red }")],
+        ["the easing", () => make(MOVE, "ease-in")],
+        ["a stop", () => make(MOVE.replace("50%", "51%"))],
+        ["the order of the functions", () => make("0% { transform: rotate(9deg) translateX(3px) } 50% { transform: rotate(1turn) translateX(-900px) } 100% { transform: rotate(0deg) translateX(0px) }")],
+    ])("are its own when %s differs", (_, other) => {
+        const animation = other();
+        sharedWAAPIKeyframes(make(MOVE));
+        sharedWAAPIKeyframes(make("0% { color: red } 50% { color: blue } 100% { color: red }"));
+        expect(sharedWAAPIKeyframes(animation)).toEqual(toWAAPIKeyframes(animation));
+    });
+
+    it("follow a change made to one animation after another played", () => {
+        const [a, b] = [make(FADE), make(FADE)];
+        const before = sharedWAAPIKeyframes(a);
+        b.addFrame("75%", { opacity: 0.9 } as never, undefined, "ease-in-out").parse();
+        expect(sharedWAAPIKeyframes(b)).toEqual(toWAAPIKeyframes(b));
+        expect(sharedWAAPIKeyframes(a)).toBe(before);
     });
 });
