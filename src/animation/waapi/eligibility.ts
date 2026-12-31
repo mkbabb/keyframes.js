@@ -2,6 +2,7 @@ import {
     isLayoutTrackingUnit,
     type CssValue,
 } from "@mkbabb/value.js/value";
+import { orFallback, parseTimingFunction } from "../compile/parse-facade";
 import type { KeyframesAnimation } from "../engine";
 import type { Vars } from "../constants";
 import type { CompiledAnimationFrame } from "../compile/frame";
@@ -182,14 +183,18 @@ export function isWAAPIEligible<V extends Vars>(
     // CE-1.0 (J.W6 S9, measured on-device): WebKit refuses hardware
     // acceleration for ANY animation carrying a custom `linear()` easing —
     // even transform/opacity — so a delegated spring would run MAIN-THREAD
-    // WAAPI: an extra effect object + the shadow tick loop wrapping an
+    // WAAPI: an extra effect object + the boundary timers wrapping an
     // animation no faster than the rAF path it bypassed. The delegation
     // contract (top of file) only ever trades a perf OPPORTUNITY, never a
     // loss, so the `linear()`-twinned easing (a spring's stops, or any
     // custom `linear()` string) is HELD on the rAF path for WebKit.
     // `cubic-bezier()`/keyword twins still delegate — the refusal is
     // `linear()`-specific (a WebKit engine behaviour, not a syntax gap).
-    if (firstTF?.css?.startsWith("linear(") && isWebKitEngine()) {
+    if (
+        firstTF?.css !== undefined &&
+        isWebKitEngine() &&
+        orFallback(parseTimingFunction(firstTF.css), undefined)?.kind === "linear-function"
+    ) {
         return {
             eligible: false,
             reason: "WebKit refuses HW-accel for linear() easing — the spring twin stays on the rAF path (CE-1.0)",

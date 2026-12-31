@@ -596,6 +596,10 @@ spring.play((value, velocity) => {
     element.style.transform = `translateX(${value * 100}px)`;
 });
 spring.target = 0.5;
+// Take over a run another driver had: seat the spring where the body is, at
+// its speed. A playing spring keeps its loop, so the next frame steps on.
+spring.seat(0.3, -2);
+spring.velocity; // => -2
 spring.stop();
 
 // The time-based surface (Motion's idiom): perceptual duration + bounce
@@ -606,7 +610,7 @@ const bouncy = SpringProgress.fromDuration({
 bouncy.settled; // => true
 ```
 
-Options: `response` (oscillation period in seconds, default 0.5), `dampingFraction` (ζ — `1` critically damped, `< 1` rings, `> 1` overdamped; default 0.86), `initial`, `initialVelocity` (units/s), `settleThreshold` / `velocitySettleThreshold` (default `1e-3`), `respectReducedMotion`. Reads: `.value`, `.velocity`, `.target`, `.settled`; plus `subscribe(fn)` → unsubscribe, `reset(value?, velocity?)`, `snap()`, `dispose()`. `SpringProgress.fromDuration({ visualDuration | duration, bounce })` maps `response = visualDuration`, `dampingFraction = 1 − bounce`.
+Options: `response` (oscillation period in seconds, default 0.5), `dampingFraction` (ζ — `1` critically damped, `< 1` rings, `> 1` overdamped; default 0.86), `initial`, `initialVelocity` (units/s), `settleThreshold` / `velocitySettleThreshold` (default `1e-3`), `respectReducedMotion`. Reads: `.value`, `.velocity`, `.target`, `.settled`; plus `subscribe(fn)` → unsubscribe, `seat(value, velocity?)` (re-seat a run toward the same target without stopping the loop), `reset(value?, velocity?)` (value and target both set to `value`, loop stopped), `snap()`, `dispose()`. `SpringProgress.fromDuration({ visualDuration | duration, bounce })` maps `response = visualDuration`, `dampingFraction = 1 − bounce`.
 
 ### `springLinearStops` & `springTimingFunction`
 
@@ -744,7 +748,7 @@ playback.drive(spring, () => {
 playback.stop();
 ```
 
-Notes: `play(duration, onTick, { respectReducedMotion })` snaps to `onTick(1)` in a single paint under `prefers-reduced-motion: reduce` — the shared reduced-motion gate the light primitives route through. `drive` is idempotent (re-arm freely on every target re-seat; the loop auto-stops on settle). `loop(cb)` reschedules only after the (possibly async) callback completes, so a slow frame never double-schedules. `.running` reports loop ownership.
+Notes: `play(duration, onTick, { respectReducedMotion })` snaps to `onTick(1)` in a single paint under `prefers-reduced-motion: reduce` — the shared reduced-motion gate the light primitives route through. `drive` is idempotent (re-arm freely on every target re-seat; the loop auto-stops on settle); its first frame paints the start, and each later frame steps the time since the frame before, held to one 30 Hz frame (33.3 ms), so a long frame never lands as one large step. `loop(cb)` reschedules only after the (possibly async) callback completes, so a slow frame never double-schedules. `.running` reports loop ownership.
 
 ### `stagger`
 
@@ -880,7 +884,7 @@ Positions: a number (absolute ms), `"+=n"` / `"-=n"` (relative to the insertion 
 
 ### `viewTransition`
 
-The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload); PRM routes through the ONE `withReducedMotion` gate (mutate directly, settle).
+The LIGHT View-Transitions dispatch: mutate the DOM behind a native View Transition where the platform ships one, and fall back to a `flipShared` shared-element morph (or a bare immediate mutation) everywhere else — behind ONE normalized handle whose `backend` is queryable and whose promises never reject. Feature-detects `startViewTransition` (and its typed-`update` object overload). Under `prefers-reduced-motion: reduce` the change is a 160 ms cross-fade of the page as one image, with nothing moving.
 
 ```ts run
 // Off-platform (no `document.startViewTransition`, no shared pairs) it degrades
@@ -892,7 +896,7 @@ vt.backend; // => "immediate"
 await vt.finished; // never rejects — a skipped/aborted transition settles cleanly
 ```
 
-Options: `types` (typed same-doc VT), `shared` (`[from, to]` `flipShared` fallback pairs — `backend: "flip"`), `duration`/`timingFunction` (the fallback play), `fallback` (`"flip"` | `"none"` | a custom async runner), `respectReducedMotion` (default `true` — PRM snaps to `"immediate"`). The `backend` is `"view-transition"` (native), `"flip"` (the `flipShared` fallback), or `"immediate"` (bare mutate). Its zero-runtime CSS twin is [`compileToViewTransition`](#compiletoviewtransition).
+Options: `types` (typed same-doc VT), `shared` (`[from, to]` `flipShared` fallback pairs — `backend: "flip"`), `duration`/`timingFunction` (the fallback play), `fallback` (`"flip"` | `"none"` | a custom async runner), `respectReducedMotion` (default `true`: under an active query no element keeps its `view-transition-name`, the page's own `::view-transition-*` animations do not run, and the old page cross-fades into the new; without View Transitions the `to` side of each `shared` pair fades in, and a custom `fallback` runner is not called). The `backend` is `"view-transition"` (native), `"flip"` (the `flipShared` fallback, or its fade under reduced motion), or `"immediate"` (bare mutate). Its zero-runtime CSS twin is [`compileToViewTransition`](#compiletoviewtransition).
 
 ### `compileToViewTransition`
 

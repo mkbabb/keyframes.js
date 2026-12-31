@@ -3,7 +3,7 @@
  * standalone-play machine (V.W5 LT-07 carve off `play-lifecycle.ts`).
  *
  * The three play drivers (`playRAF` rAF loop / `playViaWAAPI` compositor +
- * shadow loop / `playReducedMotion` up-front snap), the mid-flight reduced-motion
+ * boundary timers / `playReducedMotion` up-front snap), the mid-flight reduced-motion
  * snap (`snapToReducedMotion`), and the `play()` front-door that arbitrates
  * reduced-motion → WAAPI-eligibility → rAF. Depends DOWN on the transport leaf
  * for the teardown primitives (`settle`/`cancelWAAPI`/`resolvePlay`) — no
@@ -30,10 +30,10 @@ function playRAF<V extends Vars>(
 
 /**
  * Play via the Web Animations API. WAAPI handles visuals on the
- * compositor thread; a shadow loop in `playWAAPI` (riding
- * `anim.playback`) drives `advanceTo()` so events, iteration count,
+ * compositor thread; `playWAAPI` drives `advanceTo()` once per iteration
+ * boundary, on the compositor's own clock, so events, iteration count,
  * pause/resume, and other lifecycle state stay coherent with the
- * rAF path.
+ * rAF path without a frame loop.
  *
  * No silent fallback — eligibility is decided once in `play()`
  * before this is invoked, and runtime errors propagate.
@@ -41,8 +41,8 @@ function playRAF<V extends Vars>(
 async function playViaWAAPI<V extends Vars>(
     anim: KeyframesAnimation<V>,
 ): Promise<void> {
-    // The delegated lane's shadow loop owns the per-tick observation point but
-    // not the snap, so the snap is handed DOWN to it (X.KF.W5 B-6): an import in
+    // The delegated lane observes the preference but does
+    // not own the snap, so the snap is handed DOWN to it (X.KF.W5 B-6): an import in
     // the other direction would close a `waapi ↔ engine` ring.
     const hooks: WAAPIDelegationHooks = {
         snapToReducedMotion: () => snapToReducedMotion(anim),
@@ -82,7 +82,8 @@ async function playReducedMotion<V extends Vars>(
  * while this function's only caller was `playFrame`, which a delegated
  * animation never runs, so a live flip was in fact NEVER observed there):
  *  - the rAF lane calls it from `playFrame`, per tick;
- *  - the DELEGATED lane calls it from `playWAAPI`'s shadow tick, per tick,
+ *  - the DELEGATED lane calls it from `playWAAPI`, on the media query's
+ *    `change` event (and at each iteration boundary),
  *    through the `WAAPIDelegationHooks.snapToReducedMotion` hook `playViaWAAPI`
  *    injects below — `cancelWAAPI` then cancels the compositor handles, which
  *    rejects `wa.finished` and `playWAAPI` reads as a deliberate halt.

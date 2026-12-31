@@ -2,15 +2,16 @@ import { createNativeTimeline } from "../orchestration/timeline/native";
 import type { NativeTimelineSpec } from "../orchestration/timeline/native";
 import type { KeyframesAnimation } from "../engine";
 import type { Vars } from "../constants";
-import { withReducedMotion } from "../internal/reduced-motion";
+import type { PlaybackDelegate } from "../engine/playback-state";
+import { onReducedMotionChange, withReducedMotion } from "../internal/reduced-motion";
 import { isWAAPIEligible } from "./eligibility";
 import type { WAAPIEligibility } from "./eligibility";
 import { toWAAPIKeyframes } from "./emission";
 import { toWAAPIOptions } from "./options";
 
 /**
- * What the DELEGATED lane needs from its caller, per tick. Exactly one thing
- * today: the mid-flight reduced-motion snap.
+ * What the DELEGATED lane needs from its caller: the mid-flight reduced-motion
+ * snap.
  *
  * It arrives INJECTED rather than imported. `snapToReducedMotion` lives in
  * `engine/play-lifecycle/strategies.ts`, which already imports this module, so
@@ -29,15 +30,167 @@ export interface WAAPIDelegationHooks {
     snapToReducedMotion: () => void;
 }
 
+/** `setTimeout`'s own ceiling (a 32-bit count); a longer wait is re-armed. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 /**
- * Drive an animation via WAAPI for compositor-thread visuals while
- * a parallel rAF loop ticks the JS-side state machine so events
- * (`animationstart`, `animationiteration`, `animationend`),
- * `iteration`, `paused`, and `pausedTime` all stay coherent.
+ * Keep the engine's play state on the compositor's clock.
  *
- * Resolves when both the WAAPI animation finishes and the JS state
- * machine reaches `done`. Errors propagate — there is no silent
- * fallback path; eligibility was decided once before this was called.
+ * The compositor draws a delegated play, so between two iteration boundaries
+ * there is nothing for the main thread to do. The engine is advanced
+ * (`advanceTo`, the same state machine the rAF lane drives) only where its
+ * state changes: once in the play's first frame, then at the end of the delay
+ * and of each iteration, on a timer armed for that boundary. Everything between
+ * is read when asked for: the local time from the handles' `currentTime`, the
+ * pause from their `playState`. The last boundary needs no timer, since the
+ * handles' own `finished` closes the play.
+ *
+ * The clock is the handles' own, so a held play holds it, and a changed
+ * `playbackRate` or a seek from DevTools moves the engine with the picture.
+ */
+function followCompositor<V extends Vars>(
+    animation: KeyframesAnimation<V>,
+    handles: readonly globalThis.Animation[],
+    hooks: WAAPIDelegationHooks,
+): { delegate: PlaybackDelegate; finish: () => void; release: () => void } {
+    const state = animation._playback;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let advancing = false;
+
+    // `stop()`, `reset()` and the snap replace the handle list; a listener may
+    // call any of them from inside an advance.
+    const live = (): boolean => state._waAnimations === handles;
+    const now = (): number => Number(handles[0]?.currentTime ?? 0);
+
+    const advance = (clock: number): void => {
+        // The play began at the compositor's zero, whatever frame first reads
+        // it: the first iteration is anchored there, after the delay.
+        if (!state.started) state.carriedStartTime = animation.options.delay;
+        advancing = true;
+        try {
+            animation.advanceTo(clock);
+        } finally {
+            advancing = false;
+        }
+    };
+
+    const arm = (): void => {
+        clearTimeout(timer);
+        if (!live() || state.paused || state.done || state.startTime === undefined) return;
+        const { duration, iterationCount } = animation.options;
+        if (!state.startOwed && state.iteration >= iterationCount - 1) return;
+        const boundary = state.startTime + (state.startOwed ? 0 : duration);
+        const wait = (boundary - now()) / Math.abs(handles[0]?.playbackRate || 1);
+        timer = setTimeout(observe, Math.min(Math.max(1, Math.ceil(wait)), MAX_TIMEOUT_MS));
+    };
+
+    const hold = (paused: boolean): void => {
+        for (const handle of handles) {
+            // A handle that has run out has nothing to hold, and `play()`
+            // would start it over.
+            if (handle.playState === "finished") continue;
+            if (paused) handle.pause();
+            else handle.play();
+        }
+        state.paused = paused;
+        arm();
+    };
+
+    // KFA-135 — the handles are public: a pause (or a play) made on them by
+    // DevTools or `el.getAnimations()` is this animation's own. There is one
+    // handle per target, so a handle that left the engine's state takes the
+    // others with it.
+    const sync = (): void => {
+        if (!live() || !state.started) return;
+        const moved = handles.some(
+            ({ playState }) =>
+                playState !== "finished" && (playState === "paused") !== state.paused,
+        );
+        if (moved) hold(!state.paused);
+    };
+
+    const reduced = (): boolean =>
+        withReducedMotion(
+            animation.options.respectReducedMotion,
+            () => true,
+            () => false,
+        );
+
+    const observe = (): void => {
+        if (!live()) return;
+        // LIVE reduced-motion on the DELEGATED lane (X.KF.W5 B-6 / G-PRM-FLIP).
+        if (reduced()) {
+            hooks.snapToReducedMotion();
+            return;
+        }
+        if (state.started) sync();
+        if (!state.paused) advance(now());
+        sync();
+        arm();
+    };
+
+    // The caller changed something mid-play. From inside an advance (a listener
+    // on a boundary's event) the machine is between two iterations, so it is
+    // read once that advance is done.
+    const changed = (): void => {
+        if (advancing) queueMicrotask(changed);
+        else if (state.started) observe();
+    };
+
+    // The iteration that is running always ends, as on the rAF lane, so a count
+    // it has already passed closes the play at its end.
+    const recount = (): void => {
+        const iterations = Math.max(animation.options.iterationCount, state.iteration + 1);
+        for (const handle of handles) handle.effect?.updateTiming({ iterations });
+        changed();
+    };
+
+    // The compositor finished: cross every boundary still owed, one iteration
+    // at a time, so each `animationiteration` and the `animationend` fire and
+    // the rest frame is painted.
+    const finish = (): void => {
+        if (!Number.isFinite(animation.options.iterationCount)) return;
+        state.paused = false;
+        while (live() && !state.done) {
+            advance(
+                state.startTime === undefined
+                    ? animation.options.delay
+                    : state.startTime + animation.options.duration,
+            );
+        }
+    };
+
+    const unsubscribe = onReducedMotionChange(changed);
+    // The play opens in its first frame, as on the rAF lane: a listener added
+    // right after `play()` hears `animationstart`.
+    animation.playback.loop(() => {
+        observe();
+        return false;
+    });
+
+    return {
+        delegate: {
+            now,
+            sync,
+            hold,
+            recount,
+            observe: changed,
+        },
+        finish,
+        release: () => {
+            clearTimeout(timer);
+            unsubscribe();
+        },
+    };
+}
+
+/**
+ * Play an animation via WAAPI: the compositor draws it, and
+ * {@link followCompositor} keeps the engine's events, `iteration`, `paused` and
+ * `t` in step with it.
+ *
+ * Resolves when the WAAPI animations finish. Errors propagate — there is no
+ * silent fallback path; eligibility was decided once before this was called.
  */
 export async function playWAAPI<V extends Vars>(
     animation: KeyframesAnimation<V>,
@@ -53,63 +206,12 @@ export async function playWAAPI<V extends Vars>(
     // (`stop`/`reset`) can cancel the compositor animations — cancelling
     // rejects `wa.finished`, which the catch below treats as a halt.
     animation._playback._waAnimations = waAnimations;
-
-    // Shadow tick loop — drives lifecycle (onStart / iteration /
-    // onEnd / events / pause / resume) so WAAPI playback has the
-    // same observable state as the rAF path. No interpFrames calls;
-    // WAAPI handles the visuals. Rides the animation's own RAFPlayback
-    // driver so `stop()` halts it uniformly with every other loop.
-    // Keep the steady WAAPI shadow tick on RAFPlayback's synchronous fast path.
-    // `advanceTo` is synchronous (a delay is a phase on the clock); the old
-    // `async` callback forced every frame through a Promise/microtask hop.
-    // KFA-135 (X.KF.W13X.r4lib): the handles are public — DevTools, or
-    // `el.getAnimations().forEach(a => a.pause())`, can pause one. That is a
-    // pause of THIS animation, so the engine adopts it (its clock holds, and
-    // its `resume()` plays the handles again). Resuming any paused handle
-    // here, as this loop used to, undid the pause two frames later. The
-    // engine's own resume never needed this loop: `resume()` plays the
-    // handles directly.
-    const reconcile = (): boolean => {
-        if (!animation.paused) {
-            for (const wa of waAnimations) {
-                if (wa.playState === "paused") {
-                    animation.pause();
-                    break;
-                }
-            }
-        }
-        if (animation.paused) {
-            for (const wa of waAnimations) wa.pause();
-        }
-        return !animation.done;
-    };
-
-    const shadowTick = (now: number): boolean => {
-        if (animation.done) return false;
-        // LIVE reduced-motion on the DELEGATED lane (X.KF.W5 B-6 / G-PRM-FLIP).
-        // The shadow loop is this lane's ONE per-tick observation point, so it
-        // re-consults the shared detector here exactly as `playFrame` does on
-        // the rAF lane. Before this, `snapToReducedMotion`'s sole caller was
-        // `playFrame` — which a delegated animation never runs — so a user who
-        // toggled `prefers-reduced-motion: reduce` mid-flight was never
-        // observed on the lane the library actually ships, while the docblock
-        // over the snap asserted the opposite verbatim.
-        const flipped = withReducedMotion(
-            animation.options.respectReducedMotion,
-            () => true,
-            () => false,
-        );
-        if (flipped) {
-            hooks.snapToReducedMotion();
-            return false;
-        }
-        animation.advanceTo(now);
-        return reconcile();
-    };
-    animation.playback.loop(shadowTick);
+    const follower = followCompositor(animation, waAnimations, hooks);
+    animation._playback.delegate = follower.delegate;
 
     try {
         await Promise.all(waAnimations.map((wa) => wa.finished));
+        follower.finish();
         // Commit-on-finish (WAAPI W1). A finished `fill: forwards` animation
         // otherwise "takes precedence over all static styles" indefinitely
         // (MDN `commitStyles`), overriding the inline rest write and leaking
@@ -140,7 +242,9 @@ export async function playWAAPI<V extends Vars>(
         // an error (`_cancelWAAPI` already cleared the handles). Swallow it so
         // the awaited `play()` resolves cleanly.
     } finally {
+        follower.release();
         animation.playback.stop();
+        animation._playback.delegate = null;
         animation._playback._waAnimations = [];
     }
 }

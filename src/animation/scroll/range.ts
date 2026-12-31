@@ -48,8 +48,11 @@ const PHASE_FRACTIONS: Record<RangePhase, { start: number; end: number }> = {
 function offsetToFraction(offset: string | undefined): number | null {
     if (offset == null) return null;
     const trimmed = offset.trim();
-    if (trimmed.endsWith("%")) {
-        const n = Number.parseFloat(trimmed.slice(0, -1));
+    // The grammar has read a parsed range's offset already; a range built by
+    // hand has not been, and this module is value.js-free. The number is read
+    // whole, so `4x%` is no percentage (a prefix read made it 4%).
+    if (trimmed.length > 1 && trimmed.endsWith("%")) {
+        const n = Number(trimmed.slice(0, -1));
         return Number.isFinite(n) ? n / 100 : null;
     }
     // A bare/px length needs the live scroll extent — the driver resolves it

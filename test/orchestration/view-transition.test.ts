@@ -82,7 +82,7 @@ describe("S.F1 VT-a — viewTransition LIGHT dispatch (jsdom fallback + immediat
         expect(ran).toBe(true);
     });
 
-    it("PRM: an active reduce query SNAPS through withReducedMotion → backend 'immediate'", async () => {
+    it("PRM off-platform, nothing that can fade → backend 'immediate', no flip", async () => {
         // Stub the shared reduced-motion detector's matchMedia to report reduce.
         (window as unknown as { matchMedia: (q: string) => MediaQueryList }).matchMedia = (
             q: string,
@@ -107,10 +107,69 @@ describe("S.F1 VT-a — viewTransition LIGHT dispatch (jsdom fallback + immediat
             },
             { shared: [[from, to]], respectReducedMotion: true },
         );
-        // Even with shared pairs, PRM snaps to an immediate mutate (no flip).
+        // jsdom has no Element.animate, so there is no fade to run; no flip either.
         expect(vt.backend).toBe("immediate");
         await vt.finished;
         expect(mutated).toBe(true);
+    });
+
+    it("PRM: the native transition still runs (a fade, not a cut), with the page held", async () => {
+        (window as unknown as { matchMedia: (q: string) => unknown }).matchMedia = (q: string) => ({
+            matches: /reduce/.test(q),
+            media: q,
+            addEventListener() {},
+            removeEventListener() {},
+        });
+        const start = vi.fn((update: () => void) => {
+            update();
+            return {
+                ready: Promise.resolve(),
+                finished: Promise.resolve(),
+                updateCallbackDone: Promise.resolve(),
+            };
+        });
+        (document as unknown as { startViewTransition: unknown }).startViewTransition = start;
+        const fades: unknown[][] = [];
+        document.documentElement.animate = ((frames: unknown, options: KeyframeAnimationOptions) => {
+            fades.push([options.pseudoElement, frames]);
+            return {};
+        }) as unknown as typeof document.documentElement.animate;
+        try {
+            const fallback = vi.fn();
+            const vt = viewTransition(() => {}, { fallback });
+            expect(vt.backend).toBe("view-transition");
+            expect(start).toHaveBeenCalledOnce();
+            expect(fallback).not.toHaveBeenCalled();
+            await vt.finished;
+            await Promise.resolve();
+            expect(fades).toEqual([
+                ["::view-transition-old(root)", [{ opacity: 1 }, { opacity: 0 }]],
+                ["::view-transition-new(root)", [{ opacity: 0 }, { opacity: 1 }]],
+            ]);
+        } finally {
+            delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+            delete (document.documentElement as unknown as { animate?: unknown }).animate;
+        }
+    });
+
+    it("PRM off-platform: the arriving side of a shared pair fades in, nothing is moved", async () => {
+        (window as unknown as { matchMedia: (q: string) => unknown }).matchMedia = (q: string) => ({
+            matches: /reduce/.test(q),
+            media: q,
+            addEventListener() {},
+            removeEventListener() {},
+        });
+        const from = mount();
+        const to = mount();
+        const animate = vi.fn(() => ({ finished: Promise.resolve() }));
+        to.animate = animate as unknown as typeof to.animate;
+        const vt = viewTransition(() => {}, { shared: [[from, to]] });
+        expect(vt.backend).toBe("flip");
+        await vt.finished;
+        expect(animate).toHaveBeenCalledOnce();
+        expect((animate.mock.calls[0] as unknown[])[0]).toEqual([{ opacity: 0 }, {}]);
+        expect(from.style.transform).toBe("");
+        expect(to.style.transform).toBe("");
     });
 
     it("native path: a stubbed startViewTransition drives backend 'view-transition' and maps the promises", async () => {

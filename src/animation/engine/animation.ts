@@ -64,8 +64,8 @@ export class KeyframesAnimation<V extends Vars = Vars> {
 
     options: AnimationOptions;
 
-    /** THE rAF owner for this animation — the standalone play loop and the WAAPI
-     * shadow tick both ride it, so `stop()` halts either uniformly. */
+    /** THE rAF owner for this animation — the standalone play loop and a
+     * WAAPI play's first frame both ride it, so `stop()` halts either uniformly. */
     readonly playback = new RAFPlayback();
 
     /** The standalone-play machine's OWN run-state (R.W2 — DI by composition):
@@ -84,7 +84,7 @@ export class KeyframesAnimation<V extends Vars = Vars> {
     set startTime(v: number | undefined) { this._playback.startTime = v; this._playback.carriedStartTime = undefined; this._playback.anchorTick = undefined; }
     get pausedTime(): number { return this._playback.pausedTime; }
     set pausedTime(v: number) { this._playback.pausedTime = v; }
-    get t(): number { return this._playback.t; }
+    get t(): number { return playback.localTime(this); }
     set t(v: number) { this._playback.t = v; }
     get iteration(): number { return this._playback.iteration; }
     set iteration(v: number) { this._playback.iteration = v; }
@@ -94,8 +94,8 @@ export class KeyframesAnimation<V extends Vars = Vars> {
     set done(v: boolean) { this._playback.done = v; }
     get reversed(): boolean { return this._playback.reversed; }
     set reversed(v: boolean) { this._playback.reversed = v; }
-    get paused(): boolean { return this._playback.paused; }
-    set paused(v: boolean) { this._playback.paused = v; }
+    get paused(): boolean { return playback.isPaused(this); }
+    set paused(v: boolean) { this._playback.paused = v; this._playback.delegate?.hold(v); }
 
     /** Structured parse/honoring diagnostics (K.W7 S4) — a FLAT additive array
      * of stable-coded {@link Diagnostic} rows surfaced from `resolveKeyframes` +
@@ -405,7 +405,7 @@ export class KeyframesAnimation<V extends Vars = Vars> {
 
     // ── The play machine + transport verbs (`./playback`) ─────────────────
     // `advanceTo`/`onStart`/`onEnd` (the per-tick absolute-clock ADVANCE the
-    // `AnimationGroup` + WAAPI shadow loop drive externally) and the transport
+    // `AnimationGroup` + WAAPI delegation drive externally) and the transport
     // verbs (`play`/`pause`/`resume`/`toggle`/`stop`/`settle`/`reset`/`playing`/
     // `effectiveT`) are thin `this`-delegates over the free functions in
     // `./playback` — which OWN the run-state via the composed `this._playback`

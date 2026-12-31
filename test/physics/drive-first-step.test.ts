@@ -68,13 +68,15 @@ describe("drive: the first painted frame is the stepper's start", () => {
         // A long first frame (the page's own work landed in it), then 120 Hz.
         paint([2000, 2120, 2128.333]);
         expect(seen[0], "the first painted frame").toBe(0);
-        // The second frame is the spring 120 ms on, never 136.7 ms.
+        // The second frame is the spring one step on: the 120 ms frame held to
+        // one 30 Hz frame (drive-step-bound.test.ts), never that step plus a
+        // nominal 16.667 ms first frame.
         const at = (ms: number) => {
             const probe = new SpringProgress({ response: 0.3, dampingFraction: 0.86 });
             probe.target = 1;
             return probe.tickDt(ms);
         };
-        expect(seen[1]).toBeCloseTo(at(120), 9);
-        expect(seen[1]).not.toBeCloseTo(at(136.667), 3);
+        expect(seen[1]).toBeCloseTo(at(1000 / 30), 9);
+        expect(seen[1]).not.toBeCloseTo(at(16.667 + 1000 / 30), 3);
     });
 });

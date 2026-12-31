@@ -9,7 +9,8 @@
  *   frame.ts       — onStart / onEnd / advanceTo / playFrame / renderFrame
  *   strategies.ts  — playRAF / playViaWAAPI / playReducedMotion /
  *                    snapToReducedMotion / play
- *   transport.ts   — pause / resume / toggle / stop / playing / effectiveT /
+ *   transport.ts   — pause / resume / toggle / stop / playing / isPaused /
+ *                    localTime / effectiveT /
  *                    settle / reset (+ the cancelWAAPI/resolvePlay teardown leaves)
  *
  * A colocated INTERNAL engine module: statically imported by `engine/animation.ts`
@@ -35,6 +36,8 @@ export {
     toggle,
     stop,
     playing,
+    isPaused,
+    localTime,
     effectiveT,
     settle,
     reset,

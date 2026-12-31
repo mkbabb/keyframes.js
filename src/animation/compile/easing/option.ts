@@ -10,10 +10,9 @@
  * drive it; it is re-exported THROUGH `frame-compiler.ts` so the import path is
  * unchanged. HEAVY (the registry resolver + the CSS-twin lookup).
  */
-import { cssTwinFor } from "../../easing";
 import { AnimationOptionError } from "../../internal/errors";
 import type { Easing, InputAnimationOptions, TimingFunction } from "../../constants";
-import { resolveTimingFunction } from "./registry";
+import { cssTwinFor, resolveTimingFunction } from "./registry";
 
 /**
  * Resolve heavy-surface easing input — a callable, a typed `Easing`, a registry

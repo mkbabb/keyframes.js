@@ -26,34 +26,6 @@ import { UnknownEasingError } from "./internal/errors";
 export const toEasing = (input: TimingFunction | Easing): Easing =>
     typeof input === "function" ? { fn: input } : input;
 
-/** CSS easing keywords that are themselves valid `animation-timing-function`. */
-const CSS_NATIVE_KEYWORD = /^(linear|ease|ease-in|ease-out|ease-in-out)$/;
-/**
- * CSS `cubic-bezier(...)` / `steps(...)` / `linear(...)` literals + the
- * `step-*` keywords. `linear(...)` (CSS Easing L2, Baseline 2023) is a faithful
- * CSS twin like the others — including it lets the engine's OWN spring `linear()`
- * emission round-trip (emit → re-parse preserves the curve, not collapse to the
- * bare `linear` keyword) and delegate to the compositor (F.W7).
- */
-const CSS_FUNCTION_EASING =
-    /^(cubic-bezier\(|steps\(|linear\(|step-start$|step-end$)/;
-
-/**
- * The faithful CSS easing string for an easing NAME / literal, or
- * `undefined` when the name has no faithful CSS twin (value.js bespoke
- * curves — `easeOutCubic`, `easeInBounce` — do NOT map to a CSS keyword).
- *
- * This is what makes a WAAPI delegation faithful: only an easing whose
- * `.css` is set delegates to the compositor; everything else runs the true
- * curve on the rAF path. Pure string logic — value.js-free.
- */
-export const cssTwinFor = (name: string): string | undefined => {
-    const trimmed = name.trim();
-    if (CSS_NATIVE_KEYWORD.test(trimmed)) return trimmed;
-    if (CSS_FUNCTION_EASING.test(trimmed)) return trimmed;
-    return undefined;
-};
-
 /**
  * Resolve a string easing name (a value.js registry entry — `"easeOutCubic"`,
  * `"ease-out-cubic"`, … — or a CSS `cubic-bezier()` literal) to a typed
@@ -93,7 +65,7 @@ export async function resolveEasing(name: string): Promise<Easing> {
     }
 
     const easing: Easing = { fn };
-    const css = cssTwinFor(name);
+    const css = registry.cssTwinFor(name);
     if (css) easing.css = css;
     return easing;
 }

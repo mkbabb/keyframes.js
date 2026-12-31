@@ -33,6 +33,7 @@ import type { KeyframesAnimation } from "../animation";
 export function pause<V extends Vars>(anim: KeyframesAnimation<V>): void {
     if (anim._playback.started) {
         anim._playback.paused = true;
+        anim._playback.delegate?.hold(true);
         // A pause ends the fresh anchor's wait for its first presented frame
         // (`presentAnchor`): the resume re-bases the clock to its own frame
         // (the paused span is `advanceBody`'s to remove), so the paused span is
@@ -45,16 +46,13 @@ export function pause<V extends Vars>(anim: KeyframesAnimation<V>): void {
 }
 
 export function resume<V extends Vars>(anim: KeyframesAnimation<V>): void {
-    if (anim._playback.started && anim._playback.paused) {
+    if (anim._playback.started && isPaused(anim)) {
         anim._playback.paused = false;
-        if (anim._playback._waAnimations.length > 0) {
-            // WAAPI: the shadow loop is still installed (it keeps
-            // rescheduling while paused, pausing the compositor each
-            // frame), so it resumes the curve on its next tick. Do NOT
-            // start the rAF `_frame` loop — that would race the shadow
-            // loop and orphan the paused compositor animation. Nudge the
-            // compositor directly for an immediate resume.
-            for (const wa of anim._playback._waAnimations) wa.play();
+        if (anim._playback.delegate) {
+            // WAAPI: the compositor owns the clock, so playing the handles
+            // resumes the play where they held it. The rAF `_frame` loop is
+            // never started here: it would race the compositor.
+            anim._playback.delegate.hold(false);
         } else if (!anim.playback.running) {
             anim.playback.loop(anim._playback._boundFrame);
         }
@@ -63,6 +61,7 @@ export function resume<V extends Vars>(anim: KeyframesAnimation<V>): void {
 
 /** The explicit flip: pauses if playing, resumes if paused. */
 export function toggle<V extends Vars>(anim: KeyframesAnimation<V>): void {
+    isPaused(anim); // an outside pause of a delegated play is this one's
     transportToggle(anim._playback, () => pause(anim), () => resume(anim));
 }
 
@@ -79,12 +78,31 @@ export function stop<V extends Vars>(anim: KeyframesAnimation<V>): void {
 }
 
 export function playing<V extends Vars>(anim: KeyframesAnimation<V>): boolean {
+    isPaused(anim);
     return transportPlaying(anim._playback);
+}
+
+/** The pause flag, which a delegated play shares with its WAAPI handles. */
+export function isPaused<V extends Vars>(anim: KeyframesAnimation<V>): boolean {
+    anim._playback.delegate?.sync();
+    return anim._playback.paused;
+}
+
+/**
+ * The local time within the running iteration. A delegated play has no frame
+ * loop to store it, so it is read off the compositor's clock when asked for;
+ * past a boundary the engine has not crossed yet it holds that boundary.
+ */
+export function localTime<V extends Vars>(anim: KeyframesAnimation<V>): number {
+    const { delegate, startTime, t } = anim._playback;
+    if (delegate === null || startTime === undefined) return t;
+    return Math.min(delegate.now() - startTime, anim.options.duration);
 }
 
 /** Returns the effective time accounting for direction reversal. */
 export function effectiveT<V extends Vars>(anim: KeyframesAnimation<V>): number {
-    return anim._playback.reversed ? anim.options.duration - anim._playback.t : anim._playback.t;
+    const t = localTime(anim);
+    return anim._playback.reversed ? anim.options.duration - t : t;
 }
 
 /**
@@ -141,6 +159,10 @@ export function resolvePlay<V extends Vars>(anim: KeyframesAnimation<V>): void {
 export function cancelWAAPI<V extends Vars>(anim: KeyframesAnimation<V>): void {
     const waAnimations = anim._playback._waAnimations;
     if (waAnimations.length === 0) return;
+    // Cleared first: a cancelled handle's clock and pause are no longer this
+    // play's, and a boundary timer still pending reads the change and stops.
+    anim._playback.delegate = null;
+    anim._playback._waAnimations = [];
     for (const wa of waAnimations) {
         try {
             wa.cancel();
@@ -148,5 +170,4 @@ export function cancelWAAPI<V extends Vars>(anim: KeyframesAnimation<V>): void {
             /* KEEP: a finished/detached WAAPI animation throws on cancel — ignore */
         }
     }
-    anim._playback._waAnimations = [];
 }

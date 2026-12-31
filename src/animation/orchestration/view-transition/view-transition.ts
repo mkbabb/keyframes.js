@@ -29,6 +29,7 @@
 import type { Easing, TimingFunction } from "../../constants/types";
 import { flipShared } from "../flip";
 import { withReducedMotion } from "../../internal/reduced-motion";
+import { fadeInElements, fadePage, holdPage } from "./reduced-fade";
 
 /** A synchronous DOM mutation the transition captures (may be async). */
 export type ViewTransitionMutate = () => void | Promise<void>;
@@ -63,9 +64,12 @@ export interface ViewTransitionOptions {
     fallback?: "flip" | "none" | ((mutate: ViewTransitionMutate) => Promise<void>);
     /**
      * Route through the ONE `withReducedMotion` gate (default `true`): under an
-     * active `prefers-reduced-motion: reduce` the transition SNAPS — `mutate()`
-     * runs directly and the handle settles (`backend: "immediate"`), skipping
-     * `startViewTransition` entirely. The platform's own degrade, WCAG-aligned.
+     * active `prefers-reduced-motion: reduce` the change is a short fade with
+     * nothing moving. On the native path no element keeps its
+     * `view-transition-name`, so the page is one image, and the old one
+     * cross-fades into the new; the page's own View-Transition CSS animations do
+     * not run. Off-platform the `to` side of each `shared` pair fades in, and a
+     * custom `fallback` runner (which may move things) is not called.
      */
     respectReducedMotion?: boolean;
 }
@@ -88,8 +92,8 @@ export interface ViewTransitionHandle {
     /**
      * Which path actually ran — set SYNCHRONOUSLY at dispatch so a caller can
      * branch immediately: `"view-transition"` (native), `"flip"` (the
-     * `flipShared` fallback), `"immediate"` (bare mutate — no platform, PRM snap,
-     * or `fallback: "none"`).
+     * `flipShared` fallback, or its fade under reduced motion), `"immediate"`
+     * (bare mutate — no platform and no pairs, or `fallback: "none"`).
      */
     backend: "view-transition" | "flip" | "immediate";
 }
@@ -197,7 +201,7 @@ export function viewTransition(
         respectReducedMotion = true,
     } = opts;
 
-    // The fallback path (no native VT, PRM snap, or an explicit strategy). A
+    // The fallback path (no native VT, or an explicit strategy). A
     // custom async runner takes over entirely; `"none"` mutates immediately;
     // `"flip"` runs the shared-element morph.
     const runFallback = (): ViewTransitionHandle => {
@@ -218,50 +222,71 @@ export function viewTransition(
         return flipHandle(mutate, shared, duration, timingFunction);
     };
 
-    // PRM routes through the ONE withReducedMotion gate — under an active
-    // `reduce` query the transition SNAPS (mutate directly, settle), else it
-    // runs the normal path. `respectReducedMotion` defaults true — and since
-    // X.KF.W5 ruling KF-W5R4(3) (COHESION §0j.C) that is the ENGINE-WIDE default,
-    // not this organ's local honesty: `AnimationGroup` and `Sequence` were
-    // inverted to match it, so the KF-KC-27 disagreement is closed from both ends.
+    // Reduced motion is a fade, never a cut and never a move.
+    const runReducedFallback = (): ViewTransitionHandle => {
+        const arriving = shared
+            .map(([, to]) => to)
+            .filter((to) => typeof to.animate === "function");
+        if (fallback === "none" || arriving.length === 0) return immediateHandle(mutate);
+        const updateCallbackDone = settle(Promise.resolve(mutate()));
+        return {
+            ready: updateCallbackDone,
+            finished: settle(updateCallbackDone.then(() => fadeInElements(arriving))),
+            updateCallbackDone,
+            skip: () => {},
+            backend: "flip",
+        };
+    };
+
+    const runNative = (degrade: () => ViewTransitionHandle): ViewTransitionHandle => {
+        // KFA-12 (X.KF.W13V.k) — called AS A METHOD on `document`. The
+        // native `startViewTransition` is receiver-checked: detached into a
+        // bare local it throws "Illegal invocation" for BOTH overloads, the
+        // catch below then ran the fallback, and every scene swap hard-cut.
+        const doc = document as StartViewTransitionDocument;
+        const start = doc.startViewTransition!.bind(doc);
+        let vt: NativeViewTransition;
+        try {
+            // The typed-`update` object overload where the browser supports
+            // it (Chrome 125+); DROP `types` (the untyped cross-fade) on a
+            // callback-only engine that rejects the object form.
+            vt =
+                types && types.length > 0
+                    ? start({ update: mutate, types })
+                    : start(mutate);
+        } catch {
+            try {
+                vt = start(mutate);
+            } catch {
+                // startViewTransition present but threw for both shapes —
+                // degrade to the fallback rather than surface the throw.
+                return degrade();
+            }
+        }
+
+        return {
+            ready: settle(vt.ready),
+            finished: settle(vt.finished),
+            updateCallbackDone: settle(vt.updateCallbackDone),
+            skip: () => vt.skipTransition?.(),
+            backend: "view-transition",
+        };
+    };
+
+    // `respectReducedMotion` defaults true — and since X.KF.W5 ruling
+    // KF-W5R4(3) (COHESION §0j.C) that is the ENGINE-WIDE default, not this
+    // organ's local honesty: `AnimationGroup` and `Sequence` match it.
     return withReducedMotion(
         respectReducedMotion,
-        () => immediateHandle(mutate),
         () => {
-            if (!hasStartViewTransition()) return runFallback();
-
-            // KFA-12 (X.KF.W13V.k) — called AS A METHOD on `document`. The
-            // native `startViewTransition` is receiver-checked: detached into a
-            // bare local it throws "Illegal invocation" for BOTH overloads, the
-            // catch below then ran the fallback, and every scene swap hard-cut.
-            const doc = document as StartViewTransitionDocument;
-            const start = doc.startViewTransition!.bind(doc);
-            let vt: NativeViewTransition;
-            try {
-                // The typed-`update` object overload where the browser supports
-                // it (Chrome 125+); DROP `types` (the untyped cross-fade) on a
-                // callback-only engine that rejects the object form.
-                vt =
-                    types && types.length > 0
-                        ? start({ update: mutate, types })
-                        : start(mutate);
-            } catch {
-                try {
-                    vt = start(mutate);
-                } catch {
-                    // startViewTransition present but threw for both shapes —
-                    // degrade to the fallback rather than surface the throw.
-                    return runFallback();
-                }
-            }
-
-            return {
-                ready: settle(vt.ready),
-                finished: settle(vt.finished),
-                updateCallbackDone: settle(vt.updateCallbackDone),
-                skip: () => vt.skipTransition?.(),
-                backend: "view-transition",
-            };
+            if (!hasStartViewTransition()) return runReducedFallback();
+            // Held before the start: the names are read at the old page's capture.
+            const release = holdPage();
+            const handle = runNative(runReducedFallback);
+            if (handle.backend === "view-transition") void handle.ready.then(fadePage);
+            void handle.finished.then(release);
+            return handle;
         },
+        () => (hasStartViewTransition() ? runNative(runFallback) : runFallback()),
     );
 }

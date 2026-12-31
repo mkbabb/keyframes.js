@@ -13,6 +13,8 @@
  *                          exposes it; `play` arms it; the `finally` clears it).
  *   - `_waAnimations`    — the live WAAPI compositor animations during a WAAPI
  *                          delegation (one per target); cancelled on teardown.
+ *   - `delegate`         — the compositor's clock and pause while a WAAPI
+ *                          delegation runs (`playWAAPI` installs it).
  *   - `_boundFrame`      — the frame callback bound ONCE at construction, never
  *                          re-bound per loop (the per-loop-closure-free idiom).
  *   - `_interpOut`       — the ONE hoisted interp buffer the play loop reuses
@@ -32,10 +34,30 @@
  * single-WRITER hard fold (a public `seek(ms)` verb + MIGRATION) is a future
  * BREAKING wave (§8-3), out of S scope.
  */
+/**
+ * What a delegated play reads its state from: the compositor's own animations.
+ * `playWAAPI` installs one for the life of a play; the transport verbs and the
+ * run-state accessors go through it, so nothing has to run each frame to keep
+ * the engine in step.
+ */
+export interface PlaybackDelegate {
+    /** Milliseconds on the compositor's clock since the play began (delay included). */
+    now(): number;
+    /** Take the handles' own pause state (DevTools, `getAnimations()`) as the engine's. */
+    sync(): void;
+    /** Pause or play every handle. */
+    hold(paused: boolean): void;
+    /** Give the handles the engine's iteration count: it changed mid-play. */
+    recount(): void;
+    /** Read the state again and re-arm the next boundary: an option changed mid-play. */
+    observe(): void;
+}
+
 export class PlaybackState {
     resolvePromise: ((value: void | PromiseLike<void>) => void) | null = null;
     _playingPromise: Promise<void> | null = null;
     _waAnimations: globalThis.Animation[] = [];
+    delegate: PlaybackDelegate | null = null;
     readonly _boundFrame: (t: number) => boolean | Promise<boolean>;
     readonly _interpOut: Record<string, unknown> = {};
 

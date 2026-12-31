@@ -29,7 +29,7 @@ import { CubicBezier, easeInOutCubic } from "@mkbabb/value.js/easing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CSSKeyframesAnimation } from "../../src/animation/engine";
 import { defaultOptions } from "../../src/animation/constants";
-import { cssTwinFor } from "../../src/animation/easing";
+import { cssTwinFor } from "../../src/animation/compile/easing/registry";
 import { isWAAPIEligible } from "../../src/animation/waapi";
 
 // jsdom has no WAAPI; eligibility short-circuits at "no animate()" before the

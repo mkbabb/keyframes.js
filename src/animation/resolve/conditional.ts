@@ -1,5 +1,6 @@
 import type { CssCall, CssList, CssScalar, CssValue } from "@mkbabb/value.js/value";
 import { serializeAdmittedValue } from "../compile/emit/serialize-value";
+import { orFallback, parseCssValue } from "../compile/parse-facade";
 import { DROP, type ResolveContext, type Resolved } from "./env";
 import type { ResolveNode } from "./function";
 
@@ -108,15 +109,14 @@ const evalStyleCondition = (
 
     const expected = packed(argument.items.slice(colon + 1));
     if (expected === undefined) return false;
-    // X.KF.W2 (G-W2-3) — ruled DELETE-OR-DECLARE and DECLARED. This is
-    // whitespace COLLAPSING for a text comparison, not a CSS grammar written in
-    // a regex: it is the Tier-C class's neighbour, never a member. The cure that
-    // would retire it is a different act with its own risk — compare the two
-    // values PARSED rather than serialized — and it changes what
-    // `style(--prop: value)` answers for every input value.js refuses. Not taken
-    // on this wave's mandate; named so the next seat inherits the choice made.
-    const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
-    return normalize(actual) === normalize(serializeAdmittedValue(expected));
+    // Both sides are read by the grammar and written by one serializer, so
+    // spacing and a colour's spelling do not decide the answer. Text the grammar
+    // refuses equals only itself.
+    const live = orFallback(parseCssValue(actual), undefined);
+    return (
+        (live === undefined ? actual.trim() : serializeAdmittedValue(live)) ===
+        serializeAdmittedValue(expected)
+    );
 };
 
 const evalCondition = (

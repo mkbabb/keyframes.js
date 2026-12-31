@@ -37,6 +37,12 @@ const tryParseTime = (raw: string): number | undefined => {
     return undefined;
 };
 
+/** Parse one CSS `<number>`: a unit, or anything after the digits, is no count. */
+const tryParseCount = (raw: string): number | undefined => {
+    const payload = orFallback(parseCssScalar(raw), undefined)?.payload;
+    return payload?.type === "number" && payload.unit === "" ? payload.value : undefined;
+};
+
 /** Normalize `timingFunction` — omission → the default easing. */
 export function normalizeTimingFunction(
     timingFunction: InputAnimationOptions["timingFunction"],
@@ -67,7 +73,7 @@ export function normalizeIterationCount(
         (raw) => {
             const n =
                 typeof raw === "string"
-                    ? Number.parseFloat(raw.trim())
+                    ? tryParseCount(raw)
                     : (raw as number);
             return typeof n === "number" && !Number.isNaN(n) && n >= 0
                 ? n

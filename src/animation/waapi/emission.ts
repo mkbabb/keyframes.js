@@ -27,10 +27,24 @@ import {
  * step easing (KFA-28: a chord cannot follow a jump), retain their native
  * per-keyframe CSS easing instead of pretending sparse boundaries are a
  * faithful linearization.
+ *
+ * The keyframes run from the first to the last, whichever way the play opens:
+ * the direction is the effect's own option (`toWAAPIOptions`), so sampling a
+ * reversed animation as it faces would turn it round twice.
  */
 export function toWAAPIKeyframes<V extends Vars>(
     animation: KeyframesAnimation<V>,
 ): Keyframe[] {
+    const { reversed } = animation;
+    animation.reversed = false;
+    try {
+        return sampleKeyframes(animation);
+    } finally {
+        animation.reversed = reversed;
+    }
+}
+
+function sampleKeyframes<V extends Vars>(animation: KeyframesAnimation<V>): Keyframe[] {
     const duration = animation.options.duration;
     const keyframes: Keyframe[] = [];
     const multiSegment = animation.frames.length > 1;

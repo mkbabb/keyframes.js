@@ -9,7 +9,7 @@ import {
     type LinearEasingStop,
 } from "@mkbabb/value.js/easing";
 import type { CssLinearStop, CssTimingFunction } from "@mkbabb/value.js/css";
-import { parseTimingFunction, requireParsed } from "../parse-facade";
+import { orFallback, parseTimingFunction, requireParsed } from "../parse-facade";
 import type { TimingFunction } from "../../constants";
 
 const DIRECT_NAMES = [
@@ -166,4 +166,18 @@ export const resolveTimingFunction = (
             () => new TypeError(`Unknown timing function "${timingFunction}".`),
         ),
     );
+};
+
+/**
+ * The faithful CSS easing text for a name or literal, or `undefined` where CSS
+ * has none (value.js's own curves: `easeOutCubic`, `easeInBounce`). Whether a
+ * string IS a CSS `<easing-function>` is the grammar's to say.
+ *
+ * This is what makes a WAAPI delegation faithful: only an easing whose `.css`
+ * is set delegates to the compositor; everything else runs the true curve on
+ * the rAF path.
+ */
+export const cssTwinFor = (name: string): string | undefined => {
+    const text = name.trim();
+    return orFallback(parseTimingFunction(text), undefined) && text;
 };

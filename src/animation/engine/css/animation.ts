@@ -25,10 +25,9 @@ import {
     recoverScrollOptions,
     registerPropertyDescriptors,
 } from "./metadata";
-import { cssTwinFor } from "../../easing";
 import { namedSelectorToFraction } from "../../compile/selector";
 import type { Timeline } from "../../orchestration/timeline";
-import { resolveTimingFunction } from "../../compile/easing/registry";
+import { cssTwinFor, resolveTimingFunction } from "../../compile/easing/registry";
 import { KeyframesAnimation } from "../animation";
 
 const hasClone = (value: unknown): value is { clone: () => unknown } => {

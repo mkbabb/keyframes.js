@@ -169,7 +169,7 @@ export const rainbowTextKeyframes = /*css*/ `
 `;
 export const warpLeftKeyframes =
     /*css*/
-    `@keyframes keyframeDelete {
+    `
     0% {
         transform: translateX(0%) rotate(0deg);
         opacity: 1;
@@ -190,10 +190,10 @@ export const warpLeftKeyframes =
         transform: translateX(-100%);
         opacity: 0;
     }
-}`;
+`;
 export const warpRightKeyframes =
     /*css*/
-    `@keyframes keyframeDelete {
+    `
     0% {
         transform: translateX(0%) rotate(0deg);
         opacity: 1;
@@ -210,7 +210,7 @@ export const warpRightKeyframes =
         transform: translateX(100%);
         opacity: 0;
     }
-}`;
+`;
 export const blurInKeyframes = /*css*/ `
 0% {
   filter: blur(10px);
@@ -458,7 +458,7 @@ export const unfurlKeyframes = /*css*/ `
   opacity: 1;
 }
 `;
-export const jumpUpKeyframes = /*css*/ `@keyframes keyframeShift {
+export const jumpUpKeyframes = /*css*/ `
 0% {
     transform: translateY(0%);
     opacity: 1;
@@ -473,8 +473,8 @@ export const jumpUpKeyframes = /*css*/ `@keyframes keyframeShift {
     transform: translateY(-100%);
     opacity: 1;
 }
-}`;
-export const jumpDownKeyframes = /*css*/ `@keyframes keyframeShift {
+`;
+export const jumpDownKeyframes = /*css*/ `
 0% {
     transform: translateY(0%);
     opacity: 1;
@@ -489,4 +489,4 @@ export const jumpDownKeyframes = /*css*/ `@keyframes keyframeShift {
     transform: translateY(100%);
     opacity: 1;
 }
-}`;
+`;
