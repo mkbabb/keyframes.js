@@ -3,6 +3,12 @@
 <!-- CONVENTION: entries follow the 5.0.0 format — consumer-facing Breaking/Minor/Patch sections,
      no internal wave codes (Wn, Band X, Tranche Y). Keep planning language in docs/tranches/. -->
 
+## 6.6.2
+
+### Patch Changes
+
+- **Published from GitHub with no stored token.** npm now trusts this repository's release workflow directly, and the package keeps its signed provenance. The library's code is the same as 6.6.1's.
+
 ## 6.6.1
 
 ### Patch Changes
