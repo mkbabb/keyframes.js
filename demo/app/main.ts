@@ -10,14 +10,14 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import { router } from "./scene/router";
+import { arrive } from "@utils/arrive";
 // The CSS cascade enters the graph through the entry so the bundle emits a
 // deterministic, named `index-*.css` asset — the asset criticalCSSPlugin
 // (instant first paint) and deferLazyCSSPlugin match by name.
 // EditorShell.vue also imports these; Vite dedupes the shared modules, so
 // dev and prod resolve identically.
 import "@styles/style.css";
-// The app's inlined font corpus (fonts.css): here, not in style.css, so the
-// embed slice (a die and glyphs, no text) does not carry it.
+// Glass's faces, as files (fonts.css says why they are not in style.css).
 import "@styles/fonts.css";
 // L.W8 S1 ED-3 DOGFOOD INVERSION — the demo consumes the PUBLISHED kf barrel; the
 // HEAVY surface (CSSKeyframesAnimation / AnimationGroup / presets / …) rides the
@@ -53,34 +53,14 @@ app.use(router);
 // the cube are in the boot chunk; their warm is a no-op.
 void router.isReady().then(() => warmScene(String(router.currentRoute.value.name)));
 
-// T.D3 — decode the body face BEFORE mount. Plus Jakarta Sans is a base64
-// @font-face (zero network — the glass-ui fonts import), but @font-face decode
-// is lazy-on-first-use: GlassDock measures its expanded layer width at MOUNT,
-// and a measure taken against the narrower system fallback under-sizes the
-// pill ~10%, clipping the right-edge transport controls once the real face
-// lands (the 390w play-tap hit-test regression). Awaiting the decode (a few
-// ms, local) makes mount-time measures font-true. Race-guarded: never blocks
-// mount beyond 1.5s, and the visual first paint is JS-independent anyway
-// (criticalCSSPlugin). The durable seam is glass-ui's own re-measure on
-// document.fonts.ready (the GU-2 width-morph ledger row's adjacent ask).
-const fontsDecoded = Promise.race([
-    document.fonts?.load?.('1rem "Plus Jakarta Sans"') ?? Promise.resolve(),
-    new Promise((resolve) => setTimeout(resolve, 1500)),
-]).catch(() => undefined);
-
-void Promise.all([warmKfEngine().catch(() => undefined), fontsDecoded]).finally(
+// The mount waits for the engine and the address, not for a face: the faces are
+// files the head preloads, and a dock measured in the fallback measures itself
+// again when its text changes size (glass's ResizeObserver).
+void Promise.all([warmKfEngine().catch(() => undefined), router.isReady()]).finally(
     () => {
         // LAST-TEN KF-31 — the app arrives by a short fade over the first
-        // paint's ground (the critical sheet's `#app[data-arriving]`), never
-        // whole in one frame; the mark goes when the fade ends, so the host
-        // makes no stacking context at rest.
-        const host = document.getElementById("app");
-        host?.setAttribute("data-arriving", "");
-        host?.addEventListener("animationend", function arrived(e) {
-            if (e.target !== host) return;
-            host.removeAttribute("data-arriving");
-            host.removeEventListener("animationend", arrived);
-        });
+        // paint's ground, never whole in one frame.
+        arrive(document.getElementById("app"));
         app.mount("#app");
     },
 );

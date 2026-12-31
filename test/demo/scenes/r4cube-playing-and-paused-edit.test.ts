@@ -17,13 +17,14 @@
  * moved. The paused channel must be repainted at its own playhead, and the
  * edit must not resume playback.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { VNode } from "vue";
 import { mount } from "@vue/test-utils";
 import { warmKfEngine } from "../../../demo/kf-engine";
 import { useSceneMachine } from "../../../demo/state";
 import CubeScene from "../../../demo/scenes/cube/CubeScene.vue";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
 import { CUBE_SCENE_ID } from "../../../demo/scenes/cube/cubeKeys";
 import { CUBE_ANIMATION_NAMES } from "../../../demo/scenes/cube/cubeMotion";
 
@@ -66,6 +67,8 @@ describe("X.KF.W13X.r4cube — the cube's playing state and the paused matrix ed
     let release: () => void = () => {};
 
     beforeEach(async () => {
+        // The editor comes with the controls pane.
+        await loadControlsPane();
         queue = new Map();
         clock = 1000;
         prevRaf = window.requestAnimationFrame;
@@ -79,8 +82,8 @@ describe("X.KF.W13X.r4cube — the cube's playing state and the paused matrix ed
             queue.delete(id);
         };
         wrapper = mount(CubeScene, { attachTo: document.body });
-        await nextTick();
         exposed = wrapper.vm as unknown as Exposed;
+        await vi.waitFor(() => expect(exposed.tabsContent()).not.toBeNull());
     });
     afterEach(() => {
         release();

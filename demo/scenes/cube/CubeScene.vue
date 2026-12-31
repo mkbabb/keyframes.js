@@ -28,7 +28,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import { computed, defineAsyncComponent, h, markRaw, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 
 const props = defineProps<{
     hideLoader?: boolean;
@@ -46,7 +46,7 @@ const props = defineProps<{
 // channel host's built-in panels. No scene-injected trigger or content node
 // exists, so there is no root context for one to miss.
 
-import MatrixEditor from "./matrix-editor/MatrixEditor.vue";
+import { controlsPane } from "@components/instrument/pane/controlsPane";
 import CubeTarget from "./CubeTarget.vue";
 // The pair loads only when asked for (`dice=2`).
 const DicePair = defineAsyncComponent(() => import("./dice/DicePair.vue"));
@@ -277,8 +277,21 @@ useUrlState(
 // the slot to the facet surface (ControlsPaneWrapper). The former scene-side
 // `role=tabpanel` wrapper and its own store gate (the FOURTH orphan panel site)
 // are gone.
+//
+// The editor stands in the controls pane, so it comes with the pane's chunk and
+// not with the die (Home's first load carried its fields and glass's
+// configurator for a facet two presses away).
+const matrixEditor = shallowRef<typeof import("./matrix-editor/MatrixEditor.vue").default | null>(null);
+watch(
+    controlsPane,
+    (pane) => {
+        if (pane && !matrixEditor.value) void import("./matrix-editor/MatrixEditor.vue").then((m) => (matrixEditor.value = markRaw(m.default)));
+    },
+    { immediate: true },
+);
 const tabsContent = () =>
-    h(MatrixEditor, {
+    matrixEditor.value &&
+    h(matrixEditor.value, {
         matrix3dEnd: matrix3dEnd.value,
         matrixCellMeta: matrixCellMeta.value,
         superKey,

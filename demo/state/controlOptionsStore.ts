@@ -47,14 +47,19 @@ const defaultStoredAnimationGroupControlOptions: StoredAnimationGroupControlOpti
         isControlsPanelOpen: true,
     };
 
+/** Kept by the browser as the window changes. `innerWidth` was read here on
+ *  every call, and each read made the browser style and lay out the page as it
+ *  stood, between the writes of a mount. */
+const desk =
+    typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 1024px)") : null;
+
 /**
  * Where the controls rest when nothing has said otherwise: open beside the
  * stage on a desk (1024 px and wider, the rail), closed on a phone, where the
  * sheet would take the bottom half of the screen. The one predicate the URL's
  * `sheet` fallback, the store's seed and the desk force-open all read.
  */
-export const controlsOpenAtRest = (): boolean =>
-    typeof window === "undefined" || window.innerWidth >= 1024;
+export const controlsOpenAtRest = (): boolean => desk?.matches ?? true;
 
 /**
  * A press on the phone's Controls seat: the sheet it opens is a surface the

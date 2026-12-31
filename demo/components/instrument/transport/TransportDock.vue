@@ -273,7 +273,7 @@ import {
     SelectGroup,
     SelectItem,
     SelectValue,
-} from "@mkbabb/glass-ui";
+} from "@mkbabb/glass-ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 
 import { SkipBack } from "@lucide/vue";

@@ -18,6 +18,7 @@
          one config, no shadowing. -->
     <TooltipProvider :delay-duration="100" :skip-delay-duration="0">
     <ChromeDock
+        v-if="topDockDue"
         ref="chromeDockRef"
         :current-scene-id="resolvedScene.id"
         :scenes="scenes"
@@ -96,10 +97,14 @@
                 :style="sceneSwapStyle"
                 @pointerdown="engageStartScreen"
             >
+                <!-- The page's first scene mounts in a task of its own, once
+                     the shell and its docks have been painted: together they
+                     held a phone still for most of a second. -->
                 <Suspense
+                    v-if="sceneDue"
                     :key="activeSceneKey"
-                    @fallback="onSceneFallback"
-                    @resolve="onSceneResolved(); onSceneResolve(); onSceneContent()"
+                    @fallback="onSceneFallback(); onSceneAwaited()"
+                    @resolve="onSceneResolved(); onSceneResolve(); onSceneContent(); onFirstScene()"
                 >
                     <component
                         :is="activeSceneComponent"
@@ -145,6 +150,8 @@ import "@styles/page-swap.css";
 import {
     computed,
     markRaw,
+    nextTick,
+    onMounted,
     provide,
     ref,
     shallowRef,
@@ -160,6 +167,9 @@ import {
 } from "@components/instrument/transport/injectionKeys";
 
 import { EditorShell } from "@components/instrument/shell";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { arrive } from "@utils/arrive";
+import { nextPaint } from "@utils/nextPaint";
 import EditorStartScreen from "./hero/EditorStartScreen.vue";
 // T.D13 — the home hero's Aurora backdrop (colocated in shell/ beside
 // the start screen it backs; imported directly, not via the barrel — a
@@ -253,6 +263,35 @@ const stageMode = computed(() => resolvedScene.value.stageMode);
 const controlSurfaces = computed(() => machine.controlSurfaces.value);
 
 const sceneRef = shallowRef<SceneExposedApi | null>(null);
+
+// The page mounts in turns, each painted before the next begins: the shell with
+// the transport dock and Home's words; the top dock and its menus; the scene;
+// and on a scene page the controls pane, a chunk of its own (`controlsPane`).
+// The transport dock is first because the page is laid out from its measured
+// height: mounted later, it moved the top dock.
+const topDockDue = shallowRef(false);
+const sceneDue = shallowRef(false);
+onMounted(async () => {
+    await nextPaint();
+    topDockDue.value = true;
+    await nextTick();
+    arrive(document.querySelector<HTMLElement>("[data-dock-tether=top]"));
+    await nextPaint();
+    sceneDue.value = true;
+});
+let firstScene = true;
+let sceneAwaited = false;
+const onSceneAwaited = () => {
+    sceneAwaited = true;
+};
+const onFirstScene = () => {
+    if (!firstScene) return;
+    firstScene = false;
+    // The shell is on the screen by now, so the scene comes in by an arrival of
+    // its own. One whose chunk was waited for has its fade from the scene swap.
+    if (!sceneAwaited) arrive(sceneHostEl.value);
+    if (!isHome.value) void nextPaint().then(loadControlsPane);
+};
 
 // The scene-swap subject: the host the View Transition morphs and the focus
 // target routed to on `transition.finished` (the a11y MANDATORY).
