@@ -71,6 +71,37 @@ describe("usePlayhead: a playing clock on a glass Slider", () => {
         h.scope.stop();
     });
 
+    it("the mouse gone, the fill sets out from where glass drew it and closes on the clock with no jump", async () => {
+        const h = mount(true);
+        // A band 200 px long with a 20 px handle, drawn 9 px (a twentieth of the travel) behind the clock.
+        h.el.innerHTML = '<span class="slider-track"></span><span class="slider-thumb"></span>';
+        const box = (left: number, width: number) => () => ({ left, width }) as DOMRect;
+        await h.run(60);
+        h.el.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+        await h.run(30);
+        const lag = 0.05 * 5000;
+        h.el.querySelector<HTMLElement>(".slider-track")!.getBoundingClientRect = box(100, 200);
+        h.el.querySelector<HTMLElement>(".slider-thumb")!.getBoundingClientRect = box(
+            100 + 180 * ((h.t.value + 1000 / 60 - lag) / 5000),
+            20,
+        );
+        const before = h.t.value + 1000 / 60 - lag;
+        h.el.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+        await h.run(1);
+        let last = h.drawn()!;
+        expect(last).toBeCloseTo(before, 3);
+        for (let i = 0; i < 24; i++) {
+            await h.run(1);
+            const step = h.drawn()! - last;
+            // Always forward, and never more than the clock's own frame and a tenth of the gap.
+            expect(step).toBeGreaterThan(0);
+            expect(step).toBeLessThan(1000 / 60 + lag / 10);
+            last = h.drawn()!;
+        }
+        expect(last).toBeCloseTo(h.t.value, 6);
+        h.scope.stop();
+    });
+
     it("a press takes the paint off at once, and at rest every value is the model's", async () => {
         const h = mount(true);
         await h.run(10);

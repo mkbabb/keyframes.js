@@ -5,6 +5,16 @@ import { useEventListener } from "@vueuse/core";
 const IN_USE_GAP_MS = 45;
 /** ...and while nobody touches it: the accessible value keeps up by the second. */
 const UNUSED_GAP_MS = 1000;
+/** Letting go of a playing slider: how long the fill takes to close on the clock (ms). */
+const CATCH_UP_MS = 300;
+
+/** Where the slider's handle is drawn along its travel (0 to 1), or null with no box to read. */
+function drawnFraction(host: HTMLElement): number | null {
+    const track = host.querySelector(".slider-track")?.getBoundingClientRect();
+    const thumb = host.querySelector(".slider-thumb")?.getBoundingClientRect();
+    if (!track || !thumb || track.width <= thumb.width) return null;
+    return Math.min(1, Math.max(0, (thumb.left - track.left) / (track.width - thumb.width)));
+}
 
 /**
  * A playing clock on a glass Slider. Every value written to the Slider's model
@@ -14,7 +24,9 @@ const UNUSED_GAP_MS = 1000;
  * `host`, which the fill and the handle read (playback-idiom.css); the model
  * follows once a second. Under a mouse, a Tab or a press, where glass draws its
  * readout and holds the hand's value, the model carries the clock and glass
- * glides between its values. At rest the model is the clock, at once.
+ * glides between its values, a little behind it. When the hand leaves, the fill
+ * sets out from where glass drew it and closes on the clock over CATCH_UP_MS.
+ * At rest the model is the clock, at once.
  *
  * Returns the value to bind as the Slider's model.
  */
@@ -41,12 +53,22 @@ export function usePlayhead(
     let written = Number.NEGATIVE_INFINITY;
     let painting = false;
     let turn = 0;
+    /** What glass's glide left the fill short of the clock by, and when the hand left. */
+    let behind = 0;
+    let leftAt = 0;
     const write = (next: number): void => {
         written = performance.now();
         model.value = next;
     };
-    const paint = (el: HTMLElement, next: number): void => {
-        el.style.setProperty("--playhead", String(Math.min(1, Math.max(0, next / (clock.max() || 1)))));
+    const fraction = (next: number): number => next / (clock.max() || 1);
+    const paint = (el: HTMLElement, at: number): void => {
+        el.style.setProperty("--playhead", String(Math.min(1, Math.max(0, at))));
+    };
+    /** The clock's fraction less what is left of `behind`: an even start and an even end. */
+    const closing = (next: number): number => {
+        const k = Math.min(1, (performance.now() - leftAt) / CATCH_UP_MS);
+        if (k === 1) behind = 0;
+        return fraction(next) - behind * (1 - k * k * (3 - 2 * k));
     };
 
     watch(
@@ -54,7 +76,12 @@ export function usePlayhead(
         ([next, playing, used]) => {
             const el = host.value;
             if (playing && !used && el) {
-                paint(el, next);
+                if (!painting) {
+                    const drawn = drawnFraction(el);
+                    behind = drawn === null ? 0 : fraction(next) - drawn;
+                    leftAt = performance.now();
+                }
+                paint(el, closing(next));
                 if (!painting) {
                     painting = true;
                     turn++;
@@ -68,12 +95,12 @@ export function usePlayhead(
                 return;
             }
             // The model takes over where the paint stands, and only once the
-            // slider has drawn it does the paint let go: nothing moves.
+            // slider has drawn it does the paint let go: nothing jumps.
             painting = false;
             const mine = ++turn;
             write(next);
             if (!el) return;
-            paint(el, next);
+            paint(el, closing(next));
             void nextTick(() => {
                 if (mine === turn) delete el.dataset.playhead;
             });
