@@ -7,6 +7,8 @@
  * compositor; a missed optimization is preferable to a split-brain render.
  */
 import type { Vars } from "../constants";
+import type { CompiledAnimationFrame } from "../compile/frame";
+import type { KeyframesAnimation } from "../engine";
 import { isWAAPIEligible } from "../waapi/eligibility";
 import { toWAAPIKeyframes } from "../waapi/emission";
 import { toWAAPIOptions } from "../waapi/options";
@@ -17,6 +19,11 @@ import { isWeightBlend } from "./weight";
 type GroupWAAPIEligibility =
     | { eligible: true; target: HTMLElement; entries: AnimationGroupEntry<any>[] }
     | { eligible: false; reason: string };
+
+const interpolatesColor = <V extends Vars>(animation: KeyframesAnimation<V>): boolean =>
+    (animation.frames as CompiledAnimationFrame<V>[]).some((frame) =>
+        frame.allInterpVars.some((slot) => slot.kind === "color"),
+    );
 
 /**
  * Admit only a single-target, all-eligible additive/replace stack.  Native
@@ -48,6 +55,9 @@ export function isGroupWAAPIEligible<V extends Vars>(
         }
         const eligibility = isWAAPIEligible(entry.animation);
         if (!eligibility.eligible) return { eligible: false, reason: eligibility.reason };
+        if (entry.layer.op !== "replace" && interpolatesColor(entry.animation)) {
+            return { eligible: false, reason: "a composited color is replaced by the engine and added by WAAPI" };
+        }
     }
     return { eligible: true, target, entries };
 }

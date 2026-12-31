@@ -5,7 +5,7 @@ import type { Vars } from "../constants";
 // ── Curvature-adaptive sub-segment densify (Q.WB4) ────────────────────────
 // The best-first, budget-bounded curvature refinement (`densifyInteriorTimes`
 // + its `WAAPI_MAX_SUBSEGMENT_STOPS` budget, the chord tolerance, the channel
-// sampler/range scanner, and the `segmentFlatnessError` predicate) was lifted
+// sampler and range scanner) was lifted
 // into the colocated INTERNAL `./densify` module as a cohesive gestalt seam
 // (Q.WF1 Band-F decomposition — mirrors `group/soa.ts`). It reaches the
 // animation ONLY through `interpFrames` (the public sampler), so it is fully

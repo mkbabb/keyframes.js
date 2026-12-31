@@ -19,7 +19,6 @@ export type { NativeScrollAttachment } from "./delegation";
 export { playWAAPI, attachNativeScrollTimeline } from "./delegation";
 export {
     densifyInteriorTimes,
-    segmentFlatnessError,
     WAAPI_MAX_SUBSEGMENT_STOPS,
     WAAPI_CHORD_TOLERANCE,
 } from "./densify";

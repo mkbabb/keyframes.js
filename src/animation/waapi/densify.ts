@@ -1,37 +1,17 @@
 /**
- * `waapi-densify.ts` — the WAAPI curvature-adaptive sub-segment densify machinery
- * (Q.WB4), lifted off `waapi.ts` as a cohesive INTERNAL gestalt seam (Q.WF1
- * Band-F decomposition — mirrors `group-soa.ts`: a self-contained perf-fold unit
- * a host module statically imports + re-exports).
+ * waapi/densify.ts: where a multi-segment animation is baked into keyframes for
+ * the compositor.
  *
- * The densify replaces the retired fixed-8 uniform interior-stop emit with a
- * best-first, budget-bounded curvature refinement: it spends interior keyframe
- * stops WHERE the true rAF curve bends and NONE where it is near-linear. The
- * headline metric is FIDELITY + keyframe-COUNT (a BUILD-time emit, not a hot
- * path — the win is a smaller keyframe set on the common case + a provably-
- * no-worse chord-to-curve fill, both DETERMINISTIC and device-independent),
- * never a wall-clock perf claim. Gated by `proof:waapi-adaptive-densify` (the
- * corpus fidelity/count measurement) + `proof:platform-adopt` S3 (the bounded
- * interior sampling) — both grep `waapi.ts`, which re-exports this module's
- * surface so the anchored tokens stay textually present at the host.
- *
- * Cohesion (the decomposition seam): the densify reaches the animation ONLY
- * through `interpFrames(t, false)` (the public sampler) — it has NO dependency
- * on the WAAPI eligibility predicate, the `toWAAPIOptions` emission, or the
- * play/scroll delegation that are the reason `waapi.ts`'s remaining code stays.
- * Three pieces move whole + their helpers: the per-segment budget const, the
- * chord tolerance, the channel sampler/range scanner, the flatness predicate,
- * and the best-first refinement (`densifyInteriorTimes`).
- *
- * value.js is NOT reached here — the densify drives the host's numeric sampler,
- * never the parser; it rides the heavy chunk only because `waapi.ts` imports it
- * statically (KISS — the established colocated-internal pattern, no new boundary).
+ * WAAPI has one easing per effect, so a curve that starts over at every keyframe
+ * is sent as extra keyframes under a `linear` effect. The stops go where the
+ * curve bends and nowhere else, within a tolerance and a budget. They depend on
+ * the easing alone, so each easing is worked out once however many animations,
+ * segments and properties it moves.
  */
 import { orFallback, parseTimingFunction } from "../compile/parse-facade";
 import type { KeyframesAnimation } from "../engine";
-import type { Vars } from "../constants";
+import type { TimingFunction, Vars } from "../constants";
 import type { CompiledAnimationFrame } from "../compile/frame";
-import type { CompiledValue } from "../compile/value";
 
 /**
  * The TOTAL interior-stop budget per segment — a running CAP, NOT a recursion
@@ -58,15 +38,6 @@ export const WAAPI_MAX_SUBSEGMENT_STOPS = 16;
 export const WAAPI_CHORD_TOLERANCE = 0.005;
 
 /**
- * The numeric channels carried by the active compiled slots. Reading the slots
- * after `interpFrames` keeps unit-bearing structures such as
- * `translateX(20px)` numeric for curvature analysis even though the authored
- * sink correctly serializes them as CSS strings. Values are copied into this
- * map because each subsequent sample mutates the same compiled slots.
- */
-type ChannelSample = Map<string, number>;
-
-/**
  * A step easing's CSS twin (`steps(…)`, `step-start`, `step-end`). Its curve
  * jumps, and a chord can never converge on a jump: the bisection spends the
  * whole budget closing in on each cliff and still emits ramps (KFA-28 — the
@@ -76,7 +47,8 @@ type ChannelSample = Map<string, number>;
 const isStepEasing = (css: string): boolean =>
     orFallback(parseTimingFunction(css), undefined)?.kind === "steps";
 
-/** True when every emitted property can be faithfully baked as numeric slots,
+/** True when every emitted property can be faithfully baked as slots that lerp
+ * (numbers, and colours in the space the browser fills in; see eligibility),
  * under an easing whose curve a chord can follow (no step easing). */
 export const canDensifyWAAPISlots = <V extends Vars>(
     animation: KeyframesAnimation<V>,
@@ -90,7 +62,7 @@ export const canDensifyWAAPISlots = <V extends Vars>(
         read = css;
         for (const [property, value] of Object.entries(frame.interpVars)) {
             if (value.slots.length === 0 ||
-                value.slots.some((slot) => slot.kind !== "number")) {
+                value.slots.some((slot) => slot.kind !== "number" && slot.kind !== "color")) {
                 return false;
             }
             // A slot index is a valid curvature channel only while it names the
@@ -104,153 +76,150 @@ export const canDensifyWAAPISlots = <V extends Vars>(
     return true;
 };
 
-const sampleChannels = <V extends Vars>(
-    animation: KeyframesAnimation<V>,
-    t: number,
-): ChannelSample => {
-    const out: ChannelSample = new Map();
-    animation.interpFrames(t, false);
-    const frames = animation.frames as CompiledAnimationFrame<V>[];
-
-    // Match interpFrames' last-active-frame-wins merge before reading slots.
-    // A property may have a different slot count in adjacent frames, so choosing
-    // the winning CompiledValue first avoids retaining a stale component.
-    const active = new Map<string, CompiledValue>();
-    for (const frame of frames) {
-        if (t < frame.time.start || t > frame.time.stop) continue;
-        for (const [property, value] of Object.entries(frame.interpVars)) {
-            active.set(property, value);
-        }
-    }
-    for (const [property, value] of active) {
-        for (let index = 0; index < value.slots.length; index++) {
-            const slot = value.slots[index]!;
-            if (slot.kind === "number" && Number.isFinite(slot.current)) {
-                out.set(`${property}\u0000${index}`, slot.current);
-            }
-        }
-    }
-    return out;
-};
-
-/** Per-channel full value RANGE over the animation — the error normalizer. */
-type ChannelRanges = Map<string, number>;
-
-/**
- * The coarse pre-scan probe count whose extent fixes each channel's full value
- * RANGE (the error normalizer). The range must be the channel's WHOLE swing
- * across the segment — NOT a per-sub-segment span — so a sub-pixel wiggle in a
- * flat tail (a settled spring at 200px ± 0.3px) reads as a negligible fraction
- * of the 200px range (well below tolerance) and the refinement budget is NOT
- * wasted chasing settled-curve noise; it is spent on the genuine bend (the
- * overshoot peak). 64 probes resolve the extent of every realistic easing (a
- * spring overshoot, a bezier inflection) deterministically.
- */
-const RANGE_SCAN_PROBES = 64;
-
-const scanChannelRanges = <V extends Vars>(
-    animation: KeyframesAnimation<V>,
-    startTime: number,
-    stopTime: number,
-): ChannelRanges => {
-    const min = new Map<string, number>();
-    const max = new Map<string, number>();
-    const span = stopTime - startTime;
-    for (let p = 0; p <= RANGE_SCAN_PROBES; p++) {
-        const sample = sampleChannels(
-            animation,
-            startTime + (span * p) / RANGE_SCAN_PROBES,
-        );
-        for (const [key, v] of sample) {
-            const lo = min.get(key);
-            const hi = max.get(key);
-            if (lo === undefined || v < lo) min.set(key, v);
-            if (hi === undefined || v > hi) max.set(key, v);
-        }
-    }
-    const ranges: ChannelRanges = new Map();
-    for (const [key, lo] of min) ranges.set(key, (max.get(key) ?? lo) - lo);
-    return ranges;
-};
-
-/**
- * The worst-channel chord-to-curve FLATNESS error of a segment `[a, b]`,
- * measured at the segment's INTERIOR — NOT at the midpoint alone. A single
- * midpoint probe is BLIND to a symmetric S-curve (a `cubic-bezier(.9,0,.1,1)`,
- * the canonical sharp inflection): its true midpoint lands EXACTLY on the chord,
- * so a midpoint-only test reads "flat" while the quarter-points bend hugely. The
- * predicate therefore probes TWO interior points — `a + (b−a)/4` and
- * `a + 3(b−a)/4` — and takes the worst chord deviation there. For each channel
- * present at both endpoints, the chord prediction at a probe `t` is the linear
- * interp of `(a, b)`; the error is `|true(t) − chord(t)|` normalized by the
- * channel's FULL range (NOT the sub-segment span — normalizing by the span makes
- * a sub-pixel wiggle in a flat tail read as a huge fraction and misdirects the
- * budget onto settled-curve noise; the full range keeps the error a TRUE
- * perceptual fraction so the budget chases the real bend). A channel with a
- * zero/absent full range (constant everywhere) contributes no error. Returns the
- * MAX over both probes and all channels — one bend anywhere forces the split.
- */
-export const segmentFlatnessError = <V extends Vars>(
-    animation: KeyframesAnimation<V>,
-    a: number,
-    sampleA: ChannelSample,
-    b: number,
-    sampleB: ChannelSample,
-    ranges: ChannelRanges,
-): number => {
-    const span = b - a;
-    let worst = 0;
-    for (const frac of [0.25, 0.75] as const) {
-        const t = a + span * frac;
-        const sampleT = sampleChannels(animation, t);
-        for (const [key, trueV] of sampleT) {
-            const av = sampleA.get(key);
-            const bv = sampleB.get(key);
-            if (av === undefined || bv === undefined) continue;
-            const range = ranges.get(key);
-            if (range === undefined || range === 0) continue;
-            const chord = av + (bv - av) * frac;
-            const err = Math.abs(trueV - chord) / range;
-            if (err > worst) worst = err;
-        }
-    }
-    return worst;
-};
-
-/**
- * One candidate sub-segment in the best-first refinement queue — its endpoints
- * (time + cached sample) and the worst-channel flatness error across its
- * interior (the priority key: the sub-segment that bends MOST is split first).
- */
-interface DensifyCandidate {
-    a: number;
-    sampleA: ChannelSample;
-    b: number;
-    sampleB: ChannelSample;
-    error: number;
+/** One active segment's eased progress across a stretch of the timeline. */
+interface EasedSpan {
+    readonly fn: TimingFunction;
+    /** The segment's own progress at the stretch's start and stop. */
+    readonly from: number;
+    readonly to: number;
 }
 
 /**
- * The curvature-adaptive interior-stop densify (Q.WB4) — replaces the retired
- * fixed-8 uniform loop. A BEST-FIRST (largest-bend-first) bounded refinement: for
- * each boundary segment it scans the per-channel full range, seeds a candidate
- * `[a, b]`, and — while the per-segment budget ({@link WAAPI_MAX_SUBSEGMENT_STOPS})
- * is unspent — repeatedly splits the candidate with the LARGEST chord-to-curve
- * flatness error at its MIDPOINT, emitting that midpoint as an interior stop and
- * re-queuing the two halves (re-scored). This is the key over a naive depth-first
- * split: a depth-first left-first recursion exhausts a shared budget on the
- * leftmost sub-intervals (concentrating every stop on one side and leaving the
- * other COARSER than the uniform fixed-8 — a fidelity REGRESSION); best-first
- * instead always spends the next stop where the curve bends worst GLOBALLY, so
- * each emitted stop monotonically lowers the max chord error and the result is
- * never coarser than uniform for the same count. The flatness predicate
- * ({@link segmentFlatnessError}, quarter-point probed, full-range normalized)
- * defeats the symmetric-inflection blind spot AND the settled-tail-noise trap. A
- * candidate already within {@link WAAPI_CHORD_TOLERANCE} is never split → a
- * near-linear segment emits ZERO interior stops. The total per segment is bounded
- * by the budget (NOT 2^D). The boundary endpoints are NEVER touched — only the
- * INTERIOR is redistributed. Reuses the EXISTING `interpFrames` sampler (no new
- * curve evaluator). Returns the union of every emitted interior time.
+ * The interior stops of one stretch, in the order they were found. Each is the
+ * midpoint of two earlier points: 0 is the stretch's start, 1 its stop, `2 + n`
+ * the nth stop. Kept as pairs so a replay on any stretch repeats the same
+ * arithmetic on that stretch's own times.
+ */
+type Splits = readonly (readonly [number, number])[];
+
+/**
+ * The probe count whose extent fixes each channel's full value RANGE, the error
+ * normalizer. The range is the channel's WHOLE swing across the stretch, so a
+ * sub-pixel wiggle in a settled tail reads as a negligible fraction of it and
+ * the budget goes to the genuine bend.
+ */
+const RANGE_SCAN_PROBES = 64;
+
+/**
+ * The flatness error is probed at the quarter points, not the midpoint: the
+ * midpoint of a symmetric S-curve lies exactly on its chord, so a midpoint
+ * probe reads the sharpest inflection as flat.
+ */
+const FLATNESS_PROBES = [0.25, 0.75] as const;
+
+interface DensifyCandidate {
+    readonly a: number;
+    readonly b: number;
+    /** Point indices of `a` and `b` (see {@link Splits}). */
+    readonly ia: number;
+    readonly ib: number;
+    readonly atA: Float64Array;
+    readonly atB: Float64Array;
+    readonly error: number;
+}
+
+/**
+ * Best-first bounded refinement of one stretch: while the budget lasts, the
+ * piece with the largest chord-to-curve error is split at its midpoint. The
+ * next stop always goes where the curve bends worst, so the fill is never
+ * coarser than a uniform one of the same count; a piece within
+ * {@link WAAPI_CHORD_TOLERANCE} is never split.
+ *
+ * Every slot of a segment is `from + (to - from) * eased`, and the error is a
+ * fraction of the slot's own range, so all of a segment's slots share one
+ * error: its easing's. The curve is therefore read off the easing alone, and
+ * no value is interpolated or serialized to place a stop.
+ */
+function refine(spans: readonly EasedSpan[]): Splits {
+    const sample = (x: number): Float64Array =>
+        Float64Array.from(spans, ({ fn, from, to }) => fn(from + (to - from) * x));
+
+    const low = new Float64Array(spans.length).fill(Infinity);
+    const high = new Float64Array(spans.length).fill(-Infinity);
+    for (let p = 0; p <= RANGE_SCAN_PROBES; p++) {
+        const at = sample(p / RANGE_SCAN_PROBES);
+        for (let i = 0; i < at.length; i++) {
+            if (at[i]! < low[i]!) low[i] = at[i]!;
+            if (at[i]! > high[i]!) high[i] = at[i]!;
+        }
+    }
+
+    const candidate = (
+        a: number, ia: number, atA: Float64Array,
+        b: number, ib: number, atB: Float64Array,
+    ): DensifyCandidate => {
+        let error = 0;
+        for (const fraction of FLATNESS_PROBES) {
+            const at = sample(a + (b - a) * fraction);
+            for (let i = 0; i < at.length; i++) {
+                const range = high[i]! - low[i]!;
+                if (!(range > 0)) continue;
+                const chord = atA[i]! + (atB[i]! - atA[i]!) * fraction;
+                error = Math.max(error, Math.abs(at[i]! - chord) / range);
+            }
+        }
+        return { a, ia, atA, b, ib, atB, error };
+    };
+
+    const splits: [number, number][] = [];
+    const queue = [candidate(0, 0, sample(0), 1, 1, sample(1))];
+    while (splits.length < WAAPI_MAX_SUBSEGMENT_STOPS) {
+        let worst = -1;
+        let worstError = WAAPI_CHORD_TOLERANCE;
+        for (let q = 0; q < queue.length; q++) {
+            if (queue[q]!.error > worstError) {
+                worstError = queue[q]!.error;
+                worst = q;
+            }
+        }
+        if (worst === -1) break;
+        const { a, ia, atA, b, ib, atB } = queue[worst]!;
+        const m = (a + b) / 2;
+        const atM = sample(m);
+        const im = splits.push([ia, ib]) + 1;
+        queue.splice(
+            worst, 1,
+            candidate(a, ia, atA, m, im, atM),
+            candidate(m, im, atM, b, ib, atB),
+        );
+    }
+    return splits;
+}
+
+/** Refinements per easing curve, by the stretches they were made for. */
+const refined = new WeakMap<TimingFunction, Map<string, Splits>>();
+/** An easing meets few distinct stretches; an editor dragging a stop meets many. */
+const MAX_REFINED_PER_EASING = 64;
+
+/**
+ * {@link refine}, once per curve: the stops depend on the easing and on which
+ * part of it the stretch covers, and on nothing else.
+ */
+function refineOnce(spans: readonly EasedSpan[]): Splits {
+    const fn = spans[0]?.fn;
+    if (fn === undefined) return [];
+    if (spans.some((span) => span.fn !== fn)) return refine(spans);
+    let known = refined.get(fn);
+    if (known === undefined) refined.set(fn, (known = new Map()));
+    const key = spans.map(({ from, to }) => `${from},${to}`).join(";");
+    let splits = known.get(key);
+    if (splits === undefined) {
+        if (known.size >= MAX_REFINED_PER_EASING) known.clear();
+        known.set(key, (splits = refine(spans)));
+    }
+    return splits;
+}
+
+/** True when the segment moves at all; one that holds has no curve to follow. */
+const moves = <V extends Vars>(frame: CompiledAnimationFrame<V>): boolean =>
+    frame.allInterpVars.some(
+        (slot) => slot.kind === "color" || (slot.kind === "number" && slot.from !== slot.to),
+    );
+
+/**
+ * The interior times at which the bent parts of the animation are baked, for
+ * every stretch between two neighbouring `sortedTimes` (see {@link refine}).
+ * The boundaries themselves are never in the set.
  */
 export function densifyInteriorTimes<V extends Vars>(
     animation: KeyframesAnimation<V>,
@@ -259,76 +228,28 @@ export function densifyInteriorTimes<V extends Vars>(
 ): Set<number> {
     const interior = new Set<number>();
     if (duration <= 0) return interior;
+    const frames = (animation.frames as CompiledAnimationFrame<V>[]).filter(moves);
 
     for (let i = 1; i < sortedTimes.length; i++) {
-        const startTime = sortedTimes[i - 1]!;
-        const stopTime = sortedTimes[i]!;
-        if (stopTime - startTime <= 0) continue;
+        const start = sortedTimes[i - 1]!;
+        const stop = sortedTimes[i]!;
+        if (stop - start <= 0) continue;
 
-        const ranges = scanChannelRanges(animation, startTime, stopTime);
-        const startSample = sampleChannels(animation, startTime);
-        const stopSample = sampleChannels(animation, stopTime);
+        const spans = new Map<string, EasedSpan>();
+        for (const { time, timingFunction } of frames) {
+            if (time.start > start || time.stop < stop) continue;
+            const length = time.stop - time.start;
+            const from = (start - time.start) / length;
+            const to = (stop - time.start) / length;
+            spans.set(`${from},${to}`, { fn: timingFunction.fn, from, to });
+        }
 
-        const mkCandidate = (
-            a: number,
-            sampleA: ChannelSample,
-            b: number,
-            sampleB: ChannelSample,
-        ): DensifyCandidate => ({
-            a,
-            sampleA,
-            b,
-            sampleB,
-            error: segmentFlatnessError(
-                animation,
-                a,
-                sampleA,
-                b,
-                sampleB,
-                ranges,
-            ),
-        });
-
-        // The active sub-segment queue (small — bounded by the budget — so a
-        // linear scan for the max-error candidate is cheaper than a heap).
-        const queue: DensifyCandidate[] = [
-            mkCandidate(startTime, startSample, stopTime, stopSample),
-        ];
-
-        let budget = WAAPI_MAX_SUBSEGMENT_STOPS;
-        while (budget > 0) {
-            // Pick the candidate that bends the MOST (best-first refinement);
-            // skip every candidate already within tolerance.
-            let worstIdx = -1;
-            let worstErr = WAAPI_CHORD_TOLERANCE;
-            for (let q = 0; q < queue.length; q++) {
-                if (queue[q]!.error > worstErr) {
-                    worstErr = queue[q]!.error;
-                    worstIdx = q;
-                }
-            }
-            if (worstIdx === -1) break; // every candidate is within tolerance
-
-            const seg = queue[worstIdx]!;
-            const m = (seg.a + seg.b) / 2;
-            // A degenerate split (midpoint coincides with an endpoint under
-            // float precision) cannot be refined further — retire it.
-            if (m <= seg.a || m >= seg.b) {
-                queue.splice(worstIdx, 1);
-                continue;
-            }
-            const sampleM = sampleChannels(animation, m);
-            interior.add(m);
-            budget--;
-            // Replace the split candidate with its two re-scored halves.
-            queue.splice(
-                worstIdx,
-                1,
-                mkCandidate(seg.a, seg.sampleA, m, sampleM),
-                mkCandidate(m, sampleM, seg.b, seg.sampleB),
-            );
+        const points = [start, stop];
+        for (const [a, b] of refineOnce([...spans.values()])) {
+            const middle = (points[a]! + points[b]!) / 2;
+            points.push(middle);
+            if (middle > start && middle < stop) interior.add(middle);
         }
     }
-
     return interior;
 }

@@ -15,6 +15,14 @@ import type { Easing, InputAnimationOptions, TimingFunction } from "../../consta
 import { cssTwinFor, resolveTimingFunction } from "./registry";
 
 /**
+ * CSS literals already resolved, by text, so animations given the same text
+ * share one curve (and what is worked out per curve, such as its keyframe
+ * stops). Bounded: an editor writes a new literal on every drag.
+ */
+const literals = new Map<string, Readonly<Easing>>();
+const MAX_LITERALS = 256;
+
+/**
  * Resolve heavy-surface easing input — a callable, a typed `Easing`, a registry
  * name, or a `cubic-bezier()` literal — to a typed `Easing`. Fail-explicit:
  * unresolvable input throws; there is no silent fallback to a default curve.
@@ -41,6 +49,10 @@ export const resolveEasingOption = (
             "a timing-function name or CSS timing-function literal must be a string",
         );
     }
+    // A fresh wrapper each time: the animation tells an inherited easing from
+    // a declared one by the wrapper's identity.
+    const known = literals.get(input);
+    if (known !== undefined) return { ...known };
     let fn: TimingFunction;
     try {
         fn = resolveTimingFunction(input);
@@ -61,5 +73,8 @@ export const resolveEasingOption = (
     // curve; value.js bespoke names (easeOutCubic, …) get none and stay on
     // the rAF path.
     const css = cssTwinFor(input);
-    return css ? { fn, css } : { fn };
+    const easing: Easing = css ? { fn, css } : { fn };
+    if (literals.size >= MAX_LITERALS) literals.clear();
+    literals.set(input, easing);
+    return { ...easing };
 };

@@ -1,4 +1,5 @@
 import {
+    convertColor,
     mixColors,
     type AnyColor,
     type Color,
@@ -32,6 +33,8 @@ interface ColorInterpSlot {
     readonly to: AnyColor;
     current: Color<SpaceId>;
     readonly space: SpaceId;
+    /** `from` and `to` already in `space`, so a frame only mixes. */
+    readonly ends: readonly [AnyColor, AnyColor];
     hue?: HueInterpolationMethod;
 }
 
@@ -107,6 +110,12 @@ const numeric = (value: CssValue) => {
 const color = (value: CssValue): AnyColor | undefined => {
     const payload = scalar(value);
     return payload?.type === "color" ? payload.value : undefined;
+};
+
+/** The colour in `space`; one that has no form there is left for the mix to refuse. */
+const inSpace = (value: AnyColor, space: SpaceId): AnyColor => {
+    const converted = convertColor(value, space);
+    return converted.ok ? (converted.value as AnyColor) : value;
 };
 
 const computed = (value: CssValue): boolean =>
@@ -232,6 +241,10 @@ export function createInterpSlot(
             to: rightColor,
             current: leftColor,
             space: options.colorSpace,
+            ends: [
+                inSpace(leftColor, options.colorSpace),
+                inSpace(rightColor, options.colorSpace),
+            ],
         };
         if (options.hueMethod !== undefined) slot.hue = options.hueMethod;
         return slot;
@@ -259,7 +272,7 @@ export function interpolateSlot(
             slot.current = lerp(slot.from, slot.to, progress);
             return;
         case "color": {
-            const mixed = mixColors(slot.from, slot.to, progress, {
+            const mixed = mixColors(slot.ends[0], slot.ends[1], progress, {
                 space: slot.space,
                 ...(slot.hue === undefined ? {} : { hue: slot.hue }),
             });

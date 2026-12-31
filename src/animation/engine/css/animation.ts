@@ -12,32 +12,16 @@ import {
     type CSSPropertyDescriptor,
     type CSSTimelineOptions,
 } from "@mkbabb/value.js/css";
-import { resolveKeyframes } from "../../compile/adapter";
 import type {
-    CompositeOperator,
-    Easing,
     InputAnimationOptions,
     TransformFunction,
     Vars,
 } from "../../constants";
-import {
-    recoverAnimationOptionsBase,
-    recoverScrollOptions,
-    registerPropertyDescriptors,
-} from "./metadata";
+import { registerPropertyDescriptors } from "./metadata";
+import { keyframesSource } from "./source";
 import { namedSelectorToFraction } from "../../compile/selector";
 import type { Timeline } from "../../orchestration/timeline";
-import { cssTwinFor, resolveTimingFunction } from "../../compile/easing/registry";
 import { KeyframesAnimation } from "../animation";
-
-const hasClone = (value: unknown): value is { clone: () => unknown } => {
-    if (typeof value !== "object" || value == null) {
-        return false;
-    }
-
-    const maybeClone = (value as { clone?: unknown }).clone;
-    return typeof maybeClone === "function";
-};
 
 export class CSSKeyframesAnimation<
     V extends Vars,
@@ -187,15 +171,14 @@ export class CSSKeyframesAnimation<
         // bare @keyframes, @property + @keyframes, .class +
         // @keyframes, multi-keyframes, mixed at-rules. No regex
         // pre-detection or fallback parser path.
-        const resolved = resolveKeyframes(keyframes);
-        this.propertyRegistry = resolved.properties;
+        const source = keyframesSource(keyframes);
+        this.propertyRegistry = new Map(source.resolved.properties);
 
-        // L.W2 S1 (CC-6) — recover the scroll grammar from the SAME parse via the
-        // CSS-metadata-recovery seam. Under `exactOptionalPropertyTypes`, a
-        // re-parse with no scroll grammar must DELETE a stale field rather than
-        // assign `undefined` into the optional.
-        const timeline = recoverScrollOptions(resolved.stylesheet);
-        if (timeline !== undefined) this.scrollOptions = timeline;
+        // L.W2 S1 (CC-6) — the scroll grammar recovered from the SAME parse.
+        // Under `exactOptionalPropertyTypes`, a re-parse with no scroll grammar
+        // must DELETE a stale field rather than assign `undefined` into the
+        // optional.
+        if (source.timeline !== undefined) this.scrollOptions = { ...source.timeline };
         else delete this.scrollOptions;
 
         // K.W7 S4 — surface the adapter's structured diagnostics (EMPTY_PARSE,
@@ -203,54 +186,23 @@ export class CSSKeyframesAnimation<
         // animation. A fresh array per `fromString` so a re-parse does not
         // carry stale rows; the engine's own COMPOSITION_FALLBACK rows join it
         // at apply time. The channel is queryable; nothing is logged.
-        this.diagnostics = [...resolved.diagnostics];
+        this.diagnostics = [...source.resolved.diagnostics];
 
-        // F.W8 — recover a sibling style rule's `animation` shorthand/longhands as
-        // the option BASE via the CSS-metadata-recovery seam, with the
-        // constructor-explicit options overriding it. The base is EMPTY (a
-        // byte-identical no-op) when the input carried no style rule.
-        const base = recoverAnimationOptionsBase(resolved.options);
-        if (Object.keys(base).length > 0) {
-            this.setOptions({ ...base, ...this._ctorOptions });
+        // F.W8 — a sibling style rule's `animation` shorthand/longhands are the
+        // option BASE, with the constructor-explicit options overriding it. The
+        // base is EMPTY (a byte-identical no-op) without a style rule.
+        if (Object.keys(source.options).length > 0) {
+            this.setOptions({ ...source.options, ...this._ctorOptions });
         }
 
-        for (const [percent, cachedFrame] of resolved.keyframes.entries()) {
-            // Clone the frame to avoid mutating the memoized parse cache
-            const frame = Object.fromEntries(
-                Object.entries(cachedFrame).map(([k, v]) => [
-                    k,
-                    hasClone(v) ? v.clone() : v,
-                ]),
-            ) as Record<string, unknown>;
-            // Resolve a declared per-keyframe timing function exactly once.
-            // Malformed text fails explicitly; inheriting the animation-level
-            // easing is reserved for an omitted declaration, never a fallback.
-            const tfText = resolved.timingFunctions.get(percent);
-            const resolvedFn = tfText
-                ? resolveTimingFunction(tfText)
-                : undefined;
-            // Preserve the faithful CSS twin (a `linear()`/`cubic-bezier()`/
-            // `steps()` literal, a CSS keyword) so the per-keyframe easing
-            // round-trips on re-serialize instead of collapsing to the bare
-            // registry name (F.W7 — the read half of the round-trip symmetry).
-            let easing: Easing | undefined;
-            if (resolvedFn) {
-                const css = tfText ? cssTwinFor(tfText) : undefined;
-                easing = css ? { fn: resolvedFn, css } : { fn: resolvedFn };
-            }
-            // K.W7 S1 — thread the captured per-keyframe `animation-composition`
-            // operator (`add`/`accumulate`/`replace`) from the adapter's Map
-            // into the template frame BESIDE the per-keyframe easing read. This
-            // is the WIRING the audit named: the engine READING the value it
-            // dropped, never a re-parse of the CSS at apply time.
-            const composition = resolved.composition.get(percent) as
-                | CompositeOperator
-                | undefined;
+        for (const { start, vars, easing, composition } of source.stops()) {
+            // The source is shared: the frame's vars and easing are this
+            // animation's own objects over the same immutable values.
             this.addFrame(
-                percent,
-                frame as Partial<V>,
+                start,
+                { ...vars } as Partial<V>,
                 transform,
-                easing,
+                easing && { ...easing },
                 composition,
             );
         }

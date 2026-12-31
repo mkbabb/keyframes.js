@@ -5,7 +5,8 @@ import {
 import { orFallback, parseTimingFunction } from "../compile/parse-facade";
 import type { KeyframesAnimation } from "../engine";
 import type { Vars } from "../constants";
-import type { CompiledAnimationFrame } from "../compile/frame";
+import type { CompiledAnimationFrame, InterpSlot } from "../compile/frame";
+import type { CompiledValue } from "../compile/value";
 
 /**
  * A delegated WAAPI animation must not carry layout-tracking units. The rAF
@@ -68,6 +69,42 @@ const isOffsetPercentProperty = (property: string): boolean =>
     PATH_RELATIVE_PERCENT_PROPERTIES.has(property) ||
     PATH_RELATIVE_PERCENT_PROPERTIES.has(property.split(".").pop() ?? property);
 
+/**
+ * The properties whose whole value is one colour, and which every engine
+ * interpolates as one. A colour inside a larger value (a shadow, a gradient, a
+ * filter) or in a custom property is left to the frame loop.
+ */
+const COLOR_PROPERTIES: ReadonlySet<string> = new Set([
+    "color", "background-color", "fill", "stroke", "stop-color", "flood-color",
+    "lighting-color", "caret-color", "outline-color", "column-rule-color",
+    "text-decoration-color", "text-emphasis-color",
+    "border-top-color", "border-right-color", "border-bottom-color",
+    "border-left-color", "border-block-start-color", "border-block-end-color",
+    "border-inline-start-color", "border-inline-end-color",
+]);
+
+/**
+ * True when the browser's own colour interpolation is this engine's.
+ *
+ * The engine mixes premultiplied in `colorSpace` and writes the mix in that
+ * space. Between two `oklab()` keyframes a browser does the same thing: CSS
+ * Color 4 interpolates in Oklab, premultiplied, whenever either colour is not a
+ * legacy sRGB one. So in the default space the compositor fills the exact curve
+ * from the two ends. In any other space it would not, and a composited colour
+ * is replaced by the engine and added by the browser: both stay on rAF.
+ */
+const interpolatesNatively = <V extends Vars>(
+    property: string,
+    value: CompiledValue,
+    slot: InterpSlot,
+    animation: KeyframesAnimation<V>,
+): boolean =>
+    slot.kind === "color" &&
+    slot.space === "oklab" &&
+    value.template.kind === "slot" &&
+    COLOR_PROPERTIES.has(property) &&
+    !animation._hasComposition;
+
 export type WAAPIEligibility =
     | { eligible: true }
     | { eligible: false; reason: string };
@@ -102,8 +139,9 @@ const isWebKitEngine = (): boolean =>
  *    does not track a resize, unlike the rAF path which re-emits the unit
  *    string each frame). The classification is owned by Value 4's
  *    `isLayoutTrackingUnit` predicate.
- * 5. No color interpolation — handled by perceptual color spaces in
- *    JS, not by WAAPI's RGB lerp.
+ * 5. No color the browser would mix differently: a color longhand in the
+ *    default `oklab` space delegates ({@link interpolatesNatively}), every
+ *    other color is mixed in JS.
  *
  * On failure returns a diagnostic `reason` so callers can surface it
  * to debug builds without a console.warn falling out of the engine.
@@ -258,7 +296,10 @@ export function isWAAPIEligible<V extends Vars>(
                         reason: `layout-dependent unit (${String(startUnit ?? stopUnit)}) would freeze to px under WAAPI`,
                     };
                 }
-                if (slot.kind === "color") {
+                if (
+                    slot.kind === "color" &&
+                    !interpolatesNatively(property, compiledValue, slot, animation)
+                ) {
                     return {
                         eligible: false,
                         reason: "color interpolation requires perceptual lerp",
