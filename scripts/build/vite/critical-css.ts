@@ -38,8 +38,8 @@ export function criticalCSSPlugin(): Plugin {
                 // warm paper, the warm black), so a slow load waits on the
                 // ground the app will stand on, and the app does not re-tint
                 // it in one frame when it mounts. The app then arrives by a
-                // short fade (`data-arriving`, set by main.ts at mount and
-                // cleared when the fade ends), never whole in one frame.
+                // short fade (`data-arriving`, demo/utils/arrive.ts: the app at
+                // mount, its first scene, cleared when the fade ends), never whole in one frame.
                 // The fade starts at 0.01, not 0: content first painted under
                 // a true zero is not reported as the first contentful paint
                 // when nothing repaints after the fade (the cube), so the page
@@ -72,7 +72,7 @@ export function criticalCSSPlugin(): Plugin {
     *, *::before, *::after { box-sizing: border-box; border-color: var(--border); }
 }
 @layer base {
-    #app[data-arriving] { animation: kf-app-arrive var(--duration-normal, 0.3s) var(--ease-out, ease-out) both; }
+    [data-arriving] { animation: kf-app-arrive var(--duration-normal, 0.3s) var(--ease-out, ease-out) both; }
     @keyframes kf-app-arrive { from { opacity: 0.01; } }
 }
 html, body {
@@ -90,10 +90,12 @@ html, body {
                     `<link rel="stylesheet"([^>]*href="[^"]*index-[^"]*\\.css"[^>]*)>`,
                 );
 
+                // A `print` sheet is fetched last of all; this one is what the
+                // mount waits for (main.ts), so it says so.
                 return html.replace(
                     mainCSSLink,
                     (_, attrs) =>
-                        `${inlineStyle}\n      <link rel="stylesheet"${attrs} media="print" onload="this.media='all'">\n      <noscript><link rel="stylesheet"${attrs}></noscript>`,
+                        `${inlineStyle}\n      <link rel="stylesheet"${attrs} fetchpriority="high" media="print" onload="this.media='all'">\n      <noscript><link rel="stylesheet"${attrs}></noscript>`,
                 );
             },
         },

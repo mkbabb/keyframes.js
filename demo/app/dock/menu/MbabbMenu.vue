@@ -260,14 +260,8 @@
                      design-system avatar size is ≥40px, and no `sm` rung ships);
                      MM-16 — a fallback plate, and no referrer leak to GitHub. -->
                 <DropdownMenuItem text-value="GitHub" class="gap-2.5 px-1.5 py-1" @select="openSource">
-                    <span class="w-7 shrink-0 flex justify-center">
-                        <Avatar decorative class="w-7 h-7">
-                            <AvatarImage
-                                src="https://avatars.githubusercontent.com/u/2848617?v=4"
-                                referrer-policy="no-referrer"
-                            ></AvatarImage>
-                            <AvatarFallback>MB</AvatarFallback>
-                        </Avatar>
+                    <span class="w-7 h-7 shrink-0 flex justify-center">
+                        <OwnerAvatar />
                     </span>
                     <span class="flex-1 min-w-0 text-small text-foreground"><span class="font-mono" data-register="code">@mbabb</span> · GitHub</span>
                     <ExternalLink class="w-4 h-4 text-muted-foreground" aria-hidden="true" />
@@ -325,14 +319,12 @@
 // travel up to the App and back down as a prop (M-4; the mechanism is executed,
 // not asserted, in `test/demo/app/dock-context-slot-resolution.test.ts`).
 // ─────────────────────────────────────────────────────────────────────────────
-import { onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import SharePopover from "./SharePopover.vue";
 // MM-24 — one subpath discipline: the menu family from `./menu`, the
-// dialog from `./dialog`, the button from `./button`. `Avatar*` alone stays on
-// the root barrel because `./avatar` is ABSENT from the producer's exports map —
-// that gap is a producer row (BH relay), not a local choice.
-import { Avatar, AvatarFallback, AvatarImage } from "@mkbabb/glass-ui";
+// dialog from `./dialog`, the button from `./button`. The avatar has no subpath,
+// so it is a chunk of its own (OwnerAvatar.vue).
 import { Button } from "@mkbabb/glass-ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@mkbabb/glass-ui/dialog";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@mkbabb/glass-ui/menu";
@@ -341,6 +333,7 @@ import { useOptionalDockContext } from "@mkbabb/glass-ui/dock";
 import { DockTrigger } from "@mkbabb/glass-ui/dock-trigger";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 import { Box, ExternalLink, Keyboard, Moon, Share2, Trash } from "@lucide/vue";
+const OwnerAvatar = defineAsyncComponent(() => import("./OwnerAvatar.vue"));
 import { registerShortcut } from "@mkbabb/glass-ui/keyboard";
 import KeyboardShortcutsModal from "./KeyboardShortcutsModal.vue";
 import { getStoredAnimationGroupControlOptions, resetAllStores } from "@state";

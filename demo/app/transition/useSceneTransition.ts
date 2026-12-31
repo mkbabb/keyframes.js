@@ -3,6 +3,9 @@ import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js"
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
 import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
 import { surfacesLeft } from "@utils/surfacesLeft";
+import { nextPaint } from "@utils/nextPaint";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { HOME_SCENE_ID } from "@state";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -149,6 +152,8 @@ export function useSceneTransition(opts: {
             performance.measure("scene-swap:total", { start });
             sceneHost.value?.focus();
             if (gen === generation) land?.();
+            // The controls pane where the change did not wait for it (`prepareScene`).
+            if (id !== HOME_SCENE_ID) void nextPaint().then(loadControlsPane).catch(() => {});
         });
     }
 

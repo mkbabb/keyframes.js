@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
+import "../setup/width-media";
 import { flag, num, nums, oneOf, useUrlState, type UrlKey } from "../../../demo/app/scene/urlState";
 
 const Stub = { render: () => null };

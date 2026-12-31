@@ -11,6 +11,7 @@ import {
     criticalCSSPlugin,
     deferLazyCSSPlugin,
     engineDtsRollupPlugin,
+    firstLoadPlugin,
     notFoundPagePlugin,
     sceneChunkMapPlugin,
     sliderFollowPlugin,
@@ -357,6 +358,13 @@ export default defineConfig((mode) => {
                 criticalCSSPlugin(),
                 notFoundPagePlugin(),
                 sceneChunkMapPlugin(lazyChunks),
+                firstLoadPlugin({
+                    fonts: ["plus-jakarta-sans-latin", "fira-code-latin"],
+                    engine: "public",
+                    pane: "ControlsPaneWrapper",
+                    // The desk's rail and a landscape phone's side sheet.
+                    paneAtRest: "(min-width: 1024px), (max-height: 500px)",
+                }),
                 // KF_ANALYZE=1: dump each chunk's import edges + the modules
                 // that landed in it, to dist/gh-pages/_chunks.json — the
                 // instrument for hunting eager-leak regressions (inv γ).

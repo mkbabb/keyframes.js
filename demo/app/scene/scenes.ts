@@ -1,5 +1,7 @@
 import { defineAsyncComponent, type Component } from "vue";
 import { HOME_SCENE_ID } from "@state";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { UPRIGHT_PHONE_QUERY } from "@components/instrument/pane/sheetDetents";
 
 // KF.W13U.d2 (OA-32) — each scene's icon is a LIVING miniature the scene
 // exports from its own directory: its motion is the scene's own animation data
@@ -110,7 +112,7 @@ const sceneLoaders = new Map<string, SceneLoader>();
 const intentOnly = new Set<string>();
 // id → its chunk's name in the build (its module's file name), which the idle
 // warm reads the chunk's files by (`#kf-scene-chunks`).
-const sceneChunks = new Map<string, string>();
+const sceneChunks = new Map<string, string>([["controls-pane", "ControlsPaneWrapper"]]);
 
 /** Declare a route-lazy scene once: register its loader for hover-warmup AND
  *  wrap it in `defineAsyncComponent` for `<Suspense>` mount. One source of the
@@ -145,7 +147,14 @@ export function loadScene(id: string): Promise<unknown> {
  */
 export function prepareScene(id: string): Promise<unknown> {
     const prepare = sceneMap.get(id)?.prepare;
-    return prepare ? prepare().catch(() => {}) : Promise.resolve();
+    return Promise.all([
+        prepare?.().catch(() => {}),
+        // Where a scene shows its controls at rest their chunk is here before
+        // the page changes, so the pane arrives with its scene. An upright
+        // phone keeps them behind a shut sheet: the change does not wait for
+        // them, and they come once it is over (useSceneTransition).
+        id === HOME_SCENE_ID || matchMedia(UPRIGHT_PHONE_QUERY).matches ? undefined : loadControlsPane().catch(() => {}),
+    ]);
 }
 
 /**

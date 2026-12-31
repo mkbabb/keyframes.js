@@ -6,6 +6,7 @@
  * member and keeps a stored `null`.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import "../setup/width-media";
 import {
     _resetAnimationGroupsControlOptionsStore,
     getStoredAnimationGroupControlOptions,

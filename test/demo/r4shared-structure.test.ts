@@ -77,6 +77,7 @@ describe("limb (d) — shell/ is the instrument's host; the app's own chrome liv
         expect(names("demo/app/dock/menu")).toEqual([
             "KeyboardShortcutsModal.vue",
             "MbabbMenu.vue",
+            "OwnerAvatar.vue",
             "SharePopover.vue",
             "groupShortcuts.ts",
             "useShareState.ts",
@@ -134,6 +135,8 @@ describe("limb (a) — the pane is instrument/pane; transport/ keeps the dock an
             "SheetResetButton.vue",
             "channel-controls",
             "composables",
+            "controlsPane.ts",
+            "sheetDetents.ts",
         ]);
         expect(names("demo/components/instrument/pane/composables")).toEqual([
             "useControlsLayout.ts",
@@ -153,7 +156,12 @@ describe("limb (a) — the pane is instrument/pane; transport/ keeps the dock an
         const intoPane = walk("demo/components/instrument/transport").flatMap((f) =>
             specifiers(f).filter((s) => /(^|\/)pane\//.test(s)).map((s) => `${f.replace(/^.*transport\//, "")} <- ${s}`),
         );
-        expect(intoPane).toEqual(["AnimationControlsGroup.vue <- ../pane/ControlsPaneWrapper.vue"]);
+        // The pane through its loader (a chunk of its own), and the room its sheet takes.
+        expect(intoPane.sort()).toEqual([
+            "AnimationControlsGroup.vue <- ../pane/controlsPane",
+            "AnimationControlsGroup.vue <- ../pane/sheetDetents",
+        ]);
+        expect(walk("demo").filter((f) => specifiers(f).some((s) => /ControlsPaneWrapper\.vue$/.test(s)))).toEqual(["demo/components/instrument/pane/controlsPane.ts"]);
     });
 });
 

@@ -24,6 +24,8 @@ import { defineComponent, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { GlassDock } from "@mkbabb/glass-ui/dock";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
+// The menu asks for this chunk as it opens: here first, so no test ends with it on its way.
+import "@app/dock/menu/OwnerAvatar.vue";
 import MbabbMenu from "@app/dock/menu/MbabbMenu.vue";
 import ChromeDock from "@app/dock/ChromeDock.vue";
 

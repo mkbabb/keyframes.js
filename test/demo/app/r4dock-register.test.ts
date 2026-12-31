@@ -59,6 +59,8 @@ describe("X.KF.W13X.r4dock — UIA-KF-230 · one register in the dock row", () =
         expect(trigger.closest('[data-register="code"]')).toBeNull();
         await press(trigger);
         await vi.waitFor(() => expect(document.body.textContent).toContain("GitHub"));
+        // The picture beside it is a chunk of its own, asked for by the open menu.
+        await vi.waitFor(() => expect(document.body.querySelector('[role="menu"] .avatar')).not.toBeNull());
         const ident = [...document.body.querySelectorAll<HTMLElement>('[role="menu"] [data-register="code"]')];
         expect(ident.map((el) => el.textContent?.trim())).toEqual(["@mbabb"]);
     });

@@ -379,6 +379,7 @@ import { SHEET_RESET_KEY, provideSheetReset } from "./composables/useSheetReset"
 import { PANE_SHOWN_KEY } from "./composables/usePaneShown";
 import SequenceTimeline from "../timeline/SequenceTimeline.vue";
 import { useControlsLayout } from "./composables/useControlsLayout";
+import { PHONE_QUERY, SHEET_DETENTS, SHORT_PHONE_QUERY, UPRIGHT_PHONE_QUERY } from "./sheetDetents";
 import { useStageReserve } from "./composables/useStageReserve";
 import type { SheetRung } from "./composables/useStageReserve";
 import { FOLD_EDGES_KEY, useFoldLanding } from "./composables/useFoldLanding";
@@ -413,6 +414,12 @@ const props = defineProps<{
     // declaration; until then it is declared so it does not fall through.
     stageMode?: "subject" | "editor" | "storyboard" | undefined;
     isPlaying: boolean;
+    /** The page's first pane: the store it finds is what the address asked for
+     *  (or a press that came before the pane), so its sheet is born as the
+     *  store says. A pane that arrives with a change of scene is born shut. */
+    first?: boolean;
+    /** The stage already keeps the room of the open sheet. */
+    stageHeld?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -552,8 +559,10 @@ const selectedControlHosts = computed(() =>
 // the compositor carried its seats past its ends, and the width then landed
 // 79 to 96 % in one frame. A pane mounted inside a running transition mounts
 // its host in the first frame after it, fading in (`arrive`). Outside a swap
-// (the first load, a panel opening) the host mounts with the pane, as before.
-const hostArrives = viewTransitionRunning();
+// (a panel opening) the host mounts with the pane, as before. On a desk or a
+// landscape phone the page's first pane arrives in the same way, a frame after
+// the frame that holds it: mounted together they were one task.
+const hostArrives = viewTransitionRunning() || (!!props.first && !matchMedia(UPRIGHT_PHONE_QUERY).matches);
 const hostShown = ref(!hostArrives);
 let stopArrival: (() => void) | null = null;
 onMounted(() => {
@@ -634,13 +643,13 @@ provide(
 
 // ── T.H3-ADOPT — the mobile Sheet open/detent state (was useSheetState) ──────
 // The 1023px mobile boundary (the SAME the sheet CSS + the mount-reset use).
-const isMobileLayout = useMediaQuery("(max-width: 1023px)");
+const isMobileLayout = useMediaQuery(PHONE_QUERY);
 
 // MOBILE MOUNT-RESET (peek by default) — the S.G1 S1a three-writer peek cure
 // head, preserved: on the mobile layout the sheet is born at PEEK per scene
 // entry (the wrapper remounts per scene via the group superKey boundary), so
 // this setup-time reset overrides the store's persisted/default open fact.
-if (isMobileLayout.value) {
+if (isMobileLayout.value && !props.first) {
     emit("setControlsPanelOpen", false);
 }
 
@@ -670,13 +679,14 @@ if (isMobileLayout.value) {
 // rests the rail (304px at 844, the stage's centred subject clear of it at 540),
 // OPEN 0.46 keeps the subject's centre clear (the sheet's edge at 456 > 422),
 // FULL 0.6 is the editing room.
-const isShortLayout = useMediaQuery("(max-width: 1023px) and (max-height: 500px)");
+const isShortLayout = useMediaQuery(SHORT_PHONE_QUERY);
+const detents = computed(() => (isShortLayout.value ? SHEET_DETENTS.short : SHEET_DETENTS.upright));
 const sheetSide = computed(() => (isShortLayout.value ? "right" : "bottom"));
 // An upright phone has no resting peek: the sheet is closed (absent) or at
 // OPEN or FULL. PEEK is the landscape rail's rest only; 0 says "none".
-const PEEK_SNAP = computed(() => (isShortLayout.value ? 0.36 : 0));
-const OPEN_SNAP = computed(() => (isShortLayout.value ? 0.46 : 0.36));
-const FULL_SNAP = computed(() => (isShortLayout.value ? 0.6 : 1));
+const PEEK_SNAP = computed(() => detents.value.peek);
+const OPEN_SNAP = computed(() => detents.value.open);
+const FULL_SNAP = computed(() => detents.value.full);
 const snapPoints = computed(() =>
     isShortLayout.value
         ? [PEEK_SNAP.value, OPEN_SNAP.value, FULL_SNAP.value]
@@ -779,6 +789,28 @@ const endFade = (): void => {
     atFull.value = false;
     restPort();
 };
+const arrive = (from: number): void => {
+    sheetArriving.value = false;
+    bornHeld.value = false;
+    const fade = fadeSheet(from, 1);
+    fade?.finished.then(() => {
+        if (sheetFade === fade) cancelFade();
+    }, () => {});
+};
+/** A plate that is not on the page yet. Under reduced motion glass's own fade
+ *  brings it in (a fade of the site's over it ended first, and the plate dipped
+ *  back to glass's in its next frame). */
+function arriveNew(): void {
+    if (reducedMotion.value) return;
+    sheetArriving.value = true;
+    void nextTick(() =>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                if (sheetArriving.value) arrive(0);
+            }),
+        ),
+    );
+}
 watch(
     () => props.storedControls.isControlsPanelOpen,
     (open, was) => {
@@ -801,32 +833,18 @@ watch(
         sheetFading.value = false;
         if (!open) atFull.value = false;
         if (!open || !upright) return;
-        const arrive = (from: number): void => {
-            sheetArriving.value = false;
-            const fade = fadeSheet(from, 1);
-            fade?.finished.then(() => {
-                if (sheetFade === fade) cancelFade();
-            }, () => {});
-        };
         // A plate still shown (on its way out) turns back from where it is.
         if (shown !== null) {
             void nextTick(() => arrive(shown));
             return;
         }
-        // Under reduced motion glass's own fade brings a new plate in (a fade
-        // of the site's over it ended first, and the plate dipped back to
-        // glass's in its next frame).
-        if (reducedMotion.value) return;
-        sheetArriving.value = true;
-        void nextTick(() =>
-            requestAnimationFrame(() =>
-                requestAnimationFrame(() => {
-                    if (sheetArriving.value) arrive(0);
-                }),
-            ),
-        );
+        arriveNew();
     },
 );
+// The page's first pane, born with its sheet open, arrives as a press's does;
+// where the stage already keeps the sheet's room, it keeps it.
+const bornHeld = shallowRef(props.first === true && props.stageHeld === true);
+if (props.first && props.storedControls.isControlsPanelOpen && isMobileLayout.value && !isShortLayout.value) arriveNew();
 onBeforeUnmount(cancelFade);
 const activeSnap = computed<number | null>({
     get: () =>
@@ -887,7 +905,13 @@ const onSheetOutside = (e: Event): void => {
     const target = original?.target ?? e.target;
     if ((original && keptPresses.has(original)) || (target instanceof Element && target.closest(KEEPS_SHEET))) {
         e.preventDefault();
+        return;
     }
+    // reka takes whatever held focus as the dialog mounted for its trigger, and
+    // a press on the trigger closes nothing. A change of scene leaves focus on
+    // the scene's host, so the whole stage was the trigger of a sheet that
+    // opened with the scene: a press there closes it here.
+    if (original?.type === "pointerdown") emit("setControlsPanelOpen", false);
 };
 
 // ── With one channel, Reset is a labelled row at the section's foot ──
@@ -947,7 +971,7 @@ useStageReserve({
     // The stage makes room as the plate starts to show, not at the press:
     // while the plate waits for its first painted frame, the stage keeps its
     // rest layout.
-    rung: computed(() => (sheetArriving.value ? "peek" : rung.value)),
+    rung: computed(() => (sheetArriving.value && !bornHeld.value ? "peek" : rung.value)),
     peek: PEEK_SNAP,
     open: OPEN_SNAP,
     sheetEl,

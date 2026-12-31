@@ -14,7 +14,7 @@
  *     on mount, "Scene ready" on unmount).
  */
 import { onMounted, onUnmounted, inject } from "vue";
-import { Skeleton } from "@mkbabb/glass-ui";
+import { Skeleton } from "@mkbabb/glass-ui/skeleton";
 import { Card } from "@mkbabb/glass-ui/card";
 import { SCENE_ANNOUNCER_KEY } from "@components/instrument/transport/injectionKeys";
 

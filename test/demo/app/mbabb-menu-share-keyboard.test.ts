@@ -21,6 +21,8 @@ import { mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { GlassDock } from "@mkbabb/glass-ui/dock";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
+// The menu asks for this chunk as it opens: here first, so no test ends with it on its way.
+import "@app/dock/menu/OwnerAvatar.vue";
 import MbabbMenu from "@app/dock/menu/MbabbMenu.vue";
 
 const savedResizeObserver = (globalThis as { ResizeObserver?: unknown })

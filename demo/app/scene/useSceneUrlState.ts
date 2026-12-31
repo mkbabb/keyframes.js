@@ -1,4 +1,5 @@
-import type { ComputedRef } from "vue";
+import { inject, type ComputedRef } from "vue";
+import { routeLocationKey } from "vue-router";
 import { controlsOpenAtRest, takeSheetPress } from "@state/controlOptionsStore";
 import { defaultControlSurfaceFor, surfacesFor } from "@state/controlSurfaces";
 import {
@@ -44,6 +45,15 @@ export function useSceneUrlState(opts: {
     const controls = () => opts.storedControls.value;
     const channelNames = () =>
         opts.resolvedScene.value.api?.facility?.channels.map((c) => c.name) ?? [];
+
+    // The keys below bind once the scene is mounted. Whether the controls are
+    // open decides where the stage stands, so the address's word on it is taken
+    // now, before the first paint.
+    const route = inject(routeLocationKey, null);
+    const sheet = route?.query["sheet"];
+    if (route && route.name === scene() && scene() !== HOME_SCENE_ID && typeof sheet === "string") {
+        controls().isControlsPanelOpen = flag.decode(sheet) ?? controlsOpenAtRest();
+    }
 
     const keys: UrlKey<any>[] = [
         {
