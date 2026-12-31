@@ -1,6 +1,6 @@
 import type { Plugin } from "vite";
 
-/** Glass 11.4.1's follow loop: each animation frame places the floating body. */
+/** Glass 11.4's follow loop: each animation frame places the floating body. */
 const FOLLOW =
     /let (\w+) = \(\) => \{\s*(\w+)\(\), (\w+) = requestAnimationFrame\(\1\);\s*\};\s*\3 = requestAnimationFrame\(\1\);(?=\s*\}\s*function \w+\(\) \{\s*let \w+ = (\w+)\.value, \w+ = \w+\(\);\s*if \(!\w+ \|\| !\w+\?\.showPopover)/;
 

@@ -13,7 +13,6 @@ import {
     engineDtsRollupPlugin,
     notFoundPagePlugin,
     sceneChunkMapPlugin,
-    sheetStyleHasPlugin,
     sliderFollowPlugin,
     textInPlacePlugin,
 } from "./scripts/build/vite";
@@ -353,7 +352,6 @@ export default defineConfig((mode) => {
             plugins: [
                 ...defaultPlugins,
                 deferLazyCSSPlugin(["vendor-monaco"]),
-                sheetStyleHasPlugin(),
                 sliderFollowPlugin(),
                 textInPlacePlugin(),
                 criticalCSSPlugin(),
