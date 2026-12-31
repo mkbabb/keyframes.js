@@ -103,6 +103,7 @@ import { toast, ToastAction, type ToastHandle } from "@mkbabb/glass-ui/toast";
 import { Check, CircleAlert, Paintbrush } from "@lucide/vue";
 import { ConfiguratorLayer } from "@mkbabb/glass-ui/configurator";
 import { copyWithToast } from "@composables/copyWithToast";
+import { surfaceSettled } from "@utils/surfaceLanded";
 
 // HEAVY surface from the warmed engine (kfEngine(), L.W8 S1 dogfood inversion) —
 // synchronous, since the warm resolves before the app mounts. `presets` is the
@@ -320,7 +321,7 @@ const shakeEditorWell = () => {
 // channel shows it as written, with its "Parse error" status.
 onMounted(async () => {
     if (parseState.value === "error" && cssKeyframesString.value) return;
-    await updateCSSAnimationKeyframesStringFromAnimation();
+    await updateCSSAnimationKeyframesStringFromAnimation(() => surfaceSettled(editorWellRef.value));
 });
 
 // K.W10 CC-4 (DEMO LEG) — Export CSS: compile the CURRENT animation to a

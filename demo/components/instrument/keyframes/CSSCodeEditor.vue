@@ -192,8 +192,7 @@ import { Card } from "@mkbabb/glass-ui/card";
 import { useGlobalDark } from "@mkbabb/glass-ui/dark";
 import { formatEditorCSS } from "@utils/formatEditorCSS";
 import { debounce } from "@utils/helpers";
-import { surfaceLanded } from "@utils/surfaceLanded";
-import { surfacesLeft } from "@utils/surfacesLeft";
+import { surfaceSettled } from "@utils/surfaceLanded";
 import { idle, whenIdle } from "@utils/whenIdle";
 import { toast } from "@mkbabb/glass-ui/toast";
 // `Button` is root-barrel-only at glass-ui 7.0.0; the root barrel is already on
@@ -671,11 +670,7 @@ const formatCSSContent = async () => {
 // (`onUnmounted`): a scene swap unmounts one pane and mounts the next inside
 // one frame.
 const bootWhenSettled = async () => {
-    await Promise.all([
-        surfacesLeft('[role="menu"], [role="listbox"]'),
-        surfaceLanded(containerEl.value?.closest("[data-surface-panel]")),
-    ]);
-    await idle();
+    await surfaceSettled(containerEl.value);
     if (!disposed) await initEditor();
 };
 

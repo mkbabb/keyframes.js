@@ -6,6 +6,12 @@ import type { KeyframesState } from "./useKeyframesState";
 import { useKeyframeOps } from "./useKeyframeOps";
 import { formatEditorCSS } from "@utils/formatEditorCSS";
 
+/** A keyframe's selector list, one selector to a line, as the formatter sets it. */
+export const selectorPerLine = (css: string): string =>
+    css.replace(/^( *)((?:[\d.]+%|from|to)(?:, (?:[\d.]+%|from|to))+) \{$/gm, (_line, indent: string, list: string) =>
+        `${indent}${list.replaceAll(", ", `,\n${indent}`)} {`,
+    );
+
 /**
  * The editor's parsing-orchestration half: projects the live `Animation` into
  * the pane's buffer (animation → string) and threads that projection into the
@@ -48,15 +54,27 @@ export function useKeyframesParsing(
     // (`sheetCSSString`), and it is still emitted from the style id alone. The
     // BUFFER is a second emission of the same animation under `displayName`,
     // the name the user reads and Export CSS writes; it is never injected.
-    const updateCSSAnimationKeyframesStringFromAnimation = async () => {
+    //
+    // The engine's own text is what the formatter would write, but for a
+    // selector list (one selector to a line there) and a line past the print
+    // width. So the buffer's first projection shows it at once, and the
+    // formatter, 240 KB evaluated on first use, is asked once `settled` says
+    // the surface has opened. Text that has moved on since is left alone.
+    const updateCSSAnimationKeyframesStringFromAnimation = async (
+        settled: () => Promise<void> = async () => {},
+    ) => {
         const { CSSKeyframesToString } = await loadAnimationEngine();
         const [shown, sheet] = await Promise.all([
             CSSKeyframesToString(animation, displayName),
             CSSKeyframesToString(animation, keyframesStyleId),
         ]);
         sheetCSSString.value = sheet;
+        const first = cssKeyframesString.value ? undefined : selectorPerLine(shown);
+        if (first !== undefined) cssKeyframesString.value = first;
+        await settled();
         const keyframesString = await formatEditorCSS(shown, getFormatWidth());
 
+        if (first !== undefined && cssKeyframesString.value !== first) return cssKeyframesString.value;
         cssKeyframesString.value = keyframesString;
 
         return keyframesString;
