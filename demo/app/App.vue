@@ -272,6 +272,8 @@ const sceneRef = shallowRef<SceneExposedApi | null>(null);
 const topDockDue = shallowRef(false);
 const sceneDue = shallowRef(false);
 onMounted(async () => {
+    // Two frames: Home's words begin their fade in the second.
+    await nextPaint();
     await nextPaint();
     topDockDue.value = true;
     await nextTick();

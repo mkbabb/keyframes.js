@@ -129,7 +129,7 @@
             @toggle-play="toggleAnimationGroup"
             @reset="(all: boolean) => all ? clear() : reset()"
             @select-animation="onSelectAnimation"
-            :controls-seat="hasControlSurfaces && !hideControls"
+            :controls-seat="(hasControlSurfaces || scenePending) && !hideControls"
             :get-scrub-t="getActiveT"
             :scrub-to="scrubActive"
             @toggle-controls="onToggleControls"

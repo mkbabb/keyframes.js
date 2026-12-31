@@ -83,6 +83,26 @@ test.describe("a phone", () => {
         expect(r.loaded).toContain("Plus Jakarta Sans");
     });
 
+    test("the pane is set in the site's own face, on a first visit and on the next", async ({ page, context }) => {
+        // Glass's body face is `font-display: optional`: one that is late for
+        // its first use is not used on that page at all. Written into the
+        // stylesheet it was late on about half the loads, and the pane was set
+        // in Arial.
+        for (const visit of [page, await context.newPage()]) {
+            const cdp = await context.newCDPSession(visit);
+            await cdp.send("DOM.enable");
+            await cdp.send("CSS.enable");
+            await visit.goto(at("/cube?play=0&sheet=1"));
+            await visit.waitForSelector(".controls-drawer-content label");
+            await visit.waitForTimeout(500);
+            const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
+            const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".controls-drawer-content label" });
+            const faces = new Set();
+            for (const nodeId of nodeIds) for (const f of (await cdp.send("CSS.getPlatformFontsForNode", { nodeId })).fonts) faces.add(f.familyName);
+            expect([...faces]).toEqual(["Plus Jakarta Sans"]);
+        }
+    });
+
     for (const hash of ["/", "/cube", "/spring"]) {
         test(`the shell is painted before the scene is mounted: ${hash}`, async ({ page }) => {
             await page.addInitScript(() => {
