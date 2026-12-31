@@ -157,7 +157,7 @@ test.describe("on a desk", () => {
         expect(Math.max(...r.heights) - Math.min(...r.heights), "the well's height").toBeLessThanOrEqual(1);
     });
 
-    test("dragging a spring parameter lays out less than once a frame and a half", async ({ page }) => {
+    test("dragging a spring parameter does not lay the page out in every frame", async ({ page }) => {
         await page.goto(at("/spring"));
         const slider = page.locator(".param-row .glass-slider").first();
         await slider.waitFor({ timeout: 30_000 });
@@ -170,14 +170,22 @@ test.describe("on a desk", () => {
         await page.mouse.move(b.x + b.width / 2, y);
         await page.mouse.down();
         await page.waitForTimeout(300);
+        await page.evaluate(() => {
+            window.__frames = 0;
+            const count = () => (window.__frames++, requestAnimationFrame(count));
+            requestAnimationFrame(count);
+        });
         const from = await layouts();
         for (let i = 0; i < 60; i++) {
             await page.mouse.move(b.x + b.width * (0.5 + 0.35 * Math.sin(i / 9)), y);
             await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
         }
         const spent = (await layouts()) - from;
+        const frames = await page.evaluate(() => window.__frames);
         await page.mouse.up();
-        expect(spent / 60, "layouts a move").toBeLessThan(1.5);
+        // A move spans some three drawn frames, so it is the frames that count:
+        // 0.55 here, 0.97 on glass 11.1 and 1.6 on glass 11.4 as it shipped.
+        expect(spent / frames, "layouts a frame").toBeLessThan(0.75);
     });
 });
 
