@@ -12,7 +12,7 @@
  * stubs: jsdom's absent ResizeObserver and matchMedia only.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick } from "vue";
+import { defineComponent, h } from "vue";
 import { mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
 import { GlassDock } from "@mkbabb/glass-ui/dock";
