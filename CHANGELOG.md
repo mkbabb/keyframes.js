@@ -3,6 +3,14 @@
 <!-- CONVENTION: entries follow the 5.0.0 format — consumer-facing Breaking/Minor/Patch sections,
      no internal wave codes (Wn, Band X, Tranche Y). Keep planning language in docs/tranches/. -->
 
+## Unreleased
+
+### Patch Changes
+
+- **A delegated hyphenated property moves.** `Element.animate()` reads a keyframe by attribute name, so `borderRadius` is a property and `border-radius` an unknown key. The keyframes were sent under their CSS names: a delegated `border-radius`, `stroke-dashoffset` (`DrawSVG` with a CSS easing) or `offset-distance` (`MotionPath`) stood still for the whole play and took its end value at the finish. They are now sent under the names the browser reads.
+- **Colors run on the Web Animations API.** A color longhand (`color`, `background-color`, `fill`, `stroke`, …) in the default `oklab` space delegates like any other property: between two `oklab()` keyframes the browser mixes as the engine does, premultiplied, in Oklab. Other color spaces, colors inside a larger value or a custom property, and composited colors stay on the frame loop, as does an easing CSS cannot write. While such a play runs, the color is in the element's computed style and no longer in its inline style.
+- **CSS text and easing curves are read once.** Animations made from the same text share what was read from it. A multi-segment animation places its extra keyframes from the easing alone, once per easing, and animations that move alike are handed one list. The keyframes sent are the same.
+
 ## 6.7.0
 
 ### Minor Changes (additive)
