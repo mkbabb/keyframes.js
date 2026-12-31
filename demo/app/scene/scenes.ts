@@ -1,6 +1,7 @@
 import { defineAsyncComponent, type Component } from "vue";
 import { HOME_SCENE_ID } from "@state";
 import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { UPRIGHT_PHONE_QUERY } from "@components/instrument/pane/sheetDetents";
 
 // KF.W13U.d2 (OA-32) — each scene's icon is a LIVING miniature the scene
 // exports from its own directory: its motion is the scene's own animation data
@@ -148,9 +149,11 @@ export function prepareScene(id: string): Promise<unknown> {
     const prepare = sceneMap.get(id)?.prepare;
     return Promise.all([
         prepare?.().catch(() => {}),
-        // Every scene but Home shows the controls: their chunk is here before
-        // the page changes, so the pane arrives with its scene.
-        id === HOME_SCENE_ID ? undefined : loadControlsPane().catch(() => {}),
+        // Where a scene shows its controls at rest their chunk is here before
+        // the page changes, so the pane arrives with its scene. An upright
+        // phone keeps them behind a shut sheet: the change does not wait for
+        // them, and they come once it is over (useSceneTransition).
+        id === HOME_SCENE_ID || matchMedia(UPRIGHT_PHONE_QUERY).matches ? undefined : loadControlsPane().catch(() => {}),
     ]);
 }
 

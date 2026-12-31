@@ -8,7 +8,8 @@ import { markRaw, shallowRef } from "vue";
  * it: Home has no controls, and an upright phone keeps them behind a shut
  * sheet. So it is not in the first load. A scene page asks for it once its
  * scene has been painted; a move from Home to a scene has it before the page
- * changes (`prepareScene`). `controlsPane` is the pane once it is here, read
+ * changes where the scene shows it at rest, and after elsewhere
+ * (`prepareScene`, useSceneTransition). `controlsPane` is the pane once it is here, read
  * synchronously, so a mount after that is a plain one.
  */
 export const controlsPane = shallowRef<typeof import("./ControlsPaneWrapper.vue").default | null>(null);

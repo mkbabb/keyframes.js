@@ -265,21 +265,21 @@ const controlSurfaces = computed(() => machine.controlSurfaces.value);
 const sceneRef = shallowRef<SceneExposedApi | null>(null);
 
 // The page mounts in turns, each painted before the next begins: the shell with
-// the transport dock and Home's words; the top dock and its menus; the scene;
+// the transport dock and Home's words; the scene; the top dock and its menus;
 // and on a scene page the controls pane, a chunk of its own (`controlsPane`).
 // The transport dock is first because the page is laid out from its measured
 // height: mounted later, it moved the top dock.
-const topDockDue = shallowRef(false);
 const sceneDue = shallowRef(false);
+const topDockDue = shallowRef(false);
 onMounted(async () => {
     // Two frames: Home's words begin their fade in the second.
     await nextPaint();
     await nextPaint();
+    sceneDue.value = true;
+    await nextPaint();
     topDockDue.value = true;
     await nextTick();
     arrive(document.querySelector<HTMLElement>("[data-dock-tether=top]"));
-    await nextPaint();
-    sceneDue.value = true;
 });
 let firstScene = true;
 let sceneAwaited = false;
