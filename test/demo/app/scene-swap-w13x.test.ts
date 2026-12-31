@@ -83,6 +83,7 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
     let exitFinished: { resolve: () => void; promise: Promise<void> };
     let exitFinish: ReturnType<typeof vi.fn>;
     let loopFinish: ReturnType<typeof vi.fn>;
+    const documentAsked = vi.fn(() => []);
 
     beforeEach(() => {
         callbackDone = null;
@@ -117,10 +118,15 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
             finished: new Promise<void>(() => {}),
             finish: loopFinish,
         };
-        (document as unknown as { getAnimations: unknown }).getAnimations = () => [exit, loop];
+        // The overlay is asked, never the document: WebKit can crash the page
+        // on `document.getAnimations()`.
+        (closing as unknown as { getAnimations: unknown }).getAnimations = () => [exit, loop];
+        (document as unknown as { getAnimations: unknown }).getAnimations = documentAsked;
     });
     afterEach(() => {
         delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+        expect(documentAsked).not.toHaveBeenCalled();
+        documentAsked.mockClear();
         delete (document as unknown as { getAnimations?: unknown }).getAnimations;
         document.body.replaceChildren();
     });

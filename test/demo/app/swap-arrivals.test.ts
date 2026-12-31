@@ -40,6 +40,8 @@ function frame(): void {
     for (const cb of run) cb(performance.now());
 }
 
+const documentAsked = vi.fn(() => [] as Animation[]);
+
 beforeEach(() => {
     frames = [];
     swapRunning = false;
@@ -54,6 +56,8 @@ beforeEach(() => {
 afterEach(() => {
     wrapper?.unmount();
     wrapper = undefined;
+    expect(documentAsked, "WebKit can crash on document.getAnimations()").not.toHaveBeenCalled();
+    documentAsked.mockClear();
     delete (document as unknown as { getAnimations?: unknown }).getAnimations;
     Element.prototype.matches = realMatches;
     vi.unstubAllGlobals();
@@ -156,7 +160,8 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
         seat.setAttribute("data-state", "closed");
         document.body.append(seat);
         const press = running(seat);
-        document.getAnimations = () => [press.animation];
+        seat.getAnimations = () => [press.animation];
+        document.getAnimations = documentAsked;
         const s = switcher();
         const going = s.run("cube");
         await flushPromises();
@@ -174,7 +179,8 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
         list.append(row);
         document.body.append(list);
         const exit = running(row);
-        document.getAnimations = () => [exit.animation];
+        row.getAnimations = () => [exit.animation];
+        document.getAnimations = documentAsked;
         const s = switcher();
         const going = s.run("cube");
         await flushPromises();

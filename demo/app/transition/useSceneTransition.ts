@@ -226,12 +226,18 @@ const OVERLAY = '[role="listbox"], [role="menu"], [role="dialog"]';
 async function settleClosingOverlays(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     const exits: Promise<unknown>[] = [];
-    for (const a of document.getAnimations()) {
-        const target = (a.effect as KeyframeEffect | null)?.target;
-        const closing = target instanceof Element ? target.closest('[data-state="closed"]') : null;
-        if (closing?.matches(OVERLAY) && a.effect?.getComputedTiming().endTime !== Infinity) {
-            if (a.playState === "paused") a.finish();
-            else exits.push(a.finished.catch(() => undefined));
+    // Each overlay's own elements are asked, never the document: WebKit can
+    // crash the page while it sorts a whole document's animations
+    // (`document.getAnimations()`, WebKit 26.5, a scene picked from the Cube).
+    for (const overlay of document.querySelectorAll(OVERLAY)) {
+        if (overlay.getAttribute("data-state") !== "closed") continue;
+        for (const el of [overlay, ...overlay.querySelectorAll("*")]) {
+            if (el.closest('[data-state="closed"]') !== overlay) continue;
+            for (const a of el.getAnimations?.() ?? []) {
+                if (a.effect?.getComputedTiming().endTime === Infinity) continue;
+                if (a.playState === "paused") a.finish();
+                else exits.push(a.finished.catch(() => undefined));
+            }
         }
     }
     await Promise.all(exits);
