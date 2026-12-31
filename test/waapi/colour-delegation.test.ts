@@ -45,6 +45,11 @@ describe("a colour in the browser's hands", () => {
         expect(colour.map((k) => k.offset)).toEqual(number.map((k) => k.offset));
     });
 
+    it("names properties as Element.animate() does", () => {
+        const [first] = toWAAPIKeyframes(make("from { background-color: red; --Ink-a: 1 } to { background-color: blue; --Ink-a: 2 }"));
+        expect(Object.keys(first!).sort()).toEqual(["--Ink-a", "backgroundColor", "offset"]);
+    });
+
     it("still refuses a curve the browser does not have", () => {
         expect(verdict("from { color: red } to { color: blue }", { timingFunction: "easeInOutCubic" }).eligible).toBe(false);
     });

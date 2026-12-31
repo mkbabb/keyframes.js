@@ -438,7 +438,7 @@ A refusal is **marketing for the moat**: it names exactly the kf axis (weighted 
 
 ## Web Animations API
 
-When `useWAAPI` is `true` (default), eligible animations run on the compositor thread via `Element.animate()`. Eligibility requires: DOM targets, uniform timing function across frames, no computed units, no custom transform function, no color interpolation. Falls back to `requestAnimationFrame` silently.
+When `useWAAPI` is `true` (default), eligible animations run on the compositor thread via `Element.animate()`. Eligibility requires: DOM targets, uniform timing function across frames, no computed units, no custom transform function, no color the browser would mix differently. A color longhand (`color`, `background-color`, `fill`, …) in the default `oklab` space is mixed by the browser exactly as the engine mixes it, so it delegates; a color in another `colorSpace`, inside a larger value (a shadow, a gradient), in a custom property or composited stays on the frame loop. Falls back to `requestAnimationFrame` silently; `waapiIneligibleReason` says why.
 
 A spring timing function (`springTimingFunction`) carries its CSS `linear()` equivalent, so a WAAPI-delegated spring animation runs the true overshoot/settle curve on the compositor instead of a flattened `linear` ramp — the JS easing and the compositor curve are one solver.
 

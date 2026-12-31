@@ -271,7 +271,17 @@ const selectedStyleDeclarations = (ast: Stylesheet) =>
 export const resolveKeyframes = (
     input: string | Stylesheet,
     env?: ResolveEnv,
-): ResolvedKeyframes => {
+): ResolvedKeyframes => readKeyframes(input, env).resolved;
+
+/**
+ * {@link resolveKeyframes}, and whether the answer is the text's alone:
+ * `constant` is false once a value was resolved against the page (an
+ * `if(media())`, an `@function` call), so reading the text again may differ.
+ */
+export const readKeyframes = (
+    input: string | Stylesheet,
+    env?: ResolveEnv,
+): { resolved: ResolvedKeyframes; constant: boolean } => {
     const diagnostics: Diagnostic[] = [];
     // Engine-internal honesty rows use one flat channel: a stable `code` +
     // `message`, with optional parser-position fields for ingest callers.
@@ -348,7 +358,9 @@ export const resolveKeyframes = (
     // @function resolver can push CUSTOM_FN_ARG_DROP rows for silent DROP events.
     const resolveCtx = makeResolveContext(functions, env, diagnostics);
 
+    let constant = functions.size === 0;
     for (const rule of rules) {
+        constant &&= !rule.declarations.some(({ value }) => hasResolvableValue(value));
         const vars = declsToVarMap(rule, resolveCtx);
         for (const percentText of formatSelectorPercent(rule)) {
             // Multiple selectors share one body (e.g. `0%, 50% { ... }`).
@@ -372,7 +384,7 @@ export const resolveKeyframes = (
         }
     }
 
-    return {
+    const resolved: ResolvedKeyframes = {
         keyframes,
         timingFunctions,
         composition,
@@ -383,4 +395,5 @@ export const resolveKeyframes = (
         diagnostics,
         stylesheet: ast,
     };
+    return { resolved, constant };
 };

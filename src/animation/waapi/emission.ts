@@ -44,6 +44,16 @@ export function toWAAPIKeyframes<V extends Vars>(
     }
 }
 
+/**
+ * The name `Element.animate()` knows a property by. A keyframe is an object of
+ * IDL attribute names, so `background-color` is an unknown key there and is
+ * dropped without a word; a custom property keeps its own name.
+ */
+const attributeName = (property: string): string =>
+    property.startsWith("--")
+        ? property
+        : property.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+
 function sampleKeyframes<V extends Vars>(animation: KeyframesAnimation<V>): Keyframe[] {
     const duration = animation.options.duration;
     const keyframes: Keyframe[] = [];
@@ -76,14 +86,17 @@ function sampleKeyframes<V extends Vars>(animation: KeyframesAnimation<V>): Keyf
         }
     }
 
+    const names = new Map<string, string>();
     const lastTime = sortedTimes.at(-1);
     for (const t of [...sampleTimes].sort((a, b) => a - b)) {
         const vars = animation.interpFrames(t, false);
         if (Object.keys(vars).length === 0) continue;
-        const keyframe: Keyframe = {
-            offset: clamp(t / duration, 0, 1),
-            ...vars,
-        };
+        const keyframe: Keyframe = { offset: clamp(t / duration, 0, 1) };
+        for (const property in vars) {
+            let name = names.get(property);
+            if (name === undefined) names.set(property, (name = attributeName(property)));
+            keyframe[name] = vars[property];
+        }
         // Non-numeric structural slots cannot be chord-measured honestly.
         // Preserve their native per-segment curve instead of feeding sparse
         // boundaries to a globally linear effect.

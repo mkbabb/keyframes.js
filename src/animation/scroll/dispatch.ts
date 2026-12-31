@@ -98,7 +98,7 @@ export function dispatchScrollBackend<V extends Vars>(
     }
 
     // The WAAPI-eligibility gate (DOM + default renderer + uniform timing + no
-    // computed units + no color interp) — the conservative-correct condition for
+    // computed units + no color the browser mixes differently) — the conservative-correct condition for
     // the compositor fast lane.
     const elig = isWAAPIEligible(animation);
     if (!elig.eligible) {

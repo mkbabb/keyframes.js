@@ -8,12 +8,10 @@
  * (its frame objects, its compiled slots, its easing wrappers) is still its own.
  */
 import type { CSSTimelineOptions, KeyframeSelector } from "@mkbabb/value.js/css";
-import { resolveKeyframes, type ResolvedKeyframes } from "../../compile/adapter";
+import { readKeyframes, type ResolvedKeyframes } from "../../compile/adapter";
 import { cssTwinFor, resolveTimingFunction } from "../../compile/easing/registry";
-import { collectKeyframes } from "../../compile/parse-facade";
 import { parseKeyframeSelector } from "../../compile/selector";
 import type { CompositeOperator, Easing, InputAnimationOptions } from "../../constants";
-import { hasResolvableValue } from "../../resolve";
 import { recoverAnimationOptionsBase, recoverScrollOptions } from "./metadata";
 
 /** One keyframe stop, as `addFrame` takes it. */
@@ -55,8 +53,7 @@ const readStops = (resolved: ResolvedKeyframes): readonly SourceStop[] =>
         };
     });
 
-const read = (text: string): KeyframesSource => {
-    const resolved = resolveKeyframes(text);
+const read = (resolved: ResolvedKeyframes): KeyframesSource => {
     let stops: readonly SourceStop[] | undefined;
     return {
         resolved,
@@ -66,29 +63,20 @@ const read = (text: string): KeyframesSource => {
     };
 };
 
-/**
- * True when the text means the same thing whenever it is read. An `if(media())`
- * or an `@function` call is answered by the page as it stands, so text carrying
- * one is read afresh each time.
- */
-const isConstant = ({ resolved }: KeyframesSource): boolean =>
-    resolved.functions.size === 0 &&
-    !collectKeyframes(resolved.stylesheet).some(({ rule }) =>
-        rule.rules.some(({ declarations }) =>
-            declarations.some(({ value }) => hasResolvableValue(value)),
-        ),
-    );
-
 /** Bounded: an editor reads a new text on every keystroke. */
 const MAX_SOURCES = 64;
 const sources = new Map<string, KeyframesSource>();
 
-/** {@link read}, shared between the animations made from one text. */
+/**
+ * The text's source, shared between the animations made from it. Text whose
+ * meaning depends on the page as it stands is read afresh each time.
+ */
 export function keyframesSource(text: string): KeyframesSource {
     const known = sources.get(text);
     if (known !== undefined) return known;
-    const source = read(text);
-    if (isConstant(source)) {
+    const { resolved, constant } = readKeyframes(text);
+    const source = read(resolved);
+    if (constant) {
         if (sources.size >= MAX_SOURCES) sources.delete(sources.keys().next().value!);
         sources.set(text, source);
     }
