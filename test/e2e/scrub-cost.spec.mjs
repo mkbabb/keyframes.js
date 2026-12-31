@@ -35,8 +35,8 @@ test.afterAll(async () => {
 
 const at = (hash) => (REMOTE ? `${base}/#${hash}` : `${base}/index.html#${hash}`);
 
-/** More than a playing frame of the die restyles: the die's own parts, the fill, the handle and the marks drawn in them. */
-const RESTYLED = 25;
+/** Between a playing frame of the die here (10 elements) and one with the clock written on the scrub around them (18). */
+const RESTYLED = 14;
 
 /** The scrub as drawn: where the handle's centre stands along the band (0 to 1), and the value it speaks. */
 const READ = () => {
