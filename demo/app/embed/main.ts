@@ -5,6 +5,7 @@
  * does (`../main.ts`).
  */
 import { createApp } from "vue";
+import "./faces.css";
 import "./embed.css";
 import { warmKfEngine } from "@kf-engine";
 import EmbedApp from "./EmbedApp.vue";

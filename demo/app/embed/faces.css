@@ -1,0 +1,10 @@
+/* The slice's font files, in a sheet of their own. Tailwind's compiled sheet
+ * keeps one source name, so a relative url inside one of its imports would be
+ * looked for beside embed.css and left out of the build; this sheet has no
+ * Tailwind in it, and each url resolves beside the file that names it.
+ * The slice shows a die and glyph buttons, no running text: the numerals'
+ * Instrument Serif, and glass's faces as files, fetched only if a glyph of
+ * theirs is drawn, not the app's inlined corpus (fonts.css), which was a
+ * quarter of the slice's stylesheet. */
+@import "../../styles/display-face.css";
+@import "@mkbabb/glass-ui/styles/font-files";

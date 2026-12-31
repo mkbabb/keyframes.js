@@ -6,6 +6,7 @@
 @import "tailwindcss" source("..");
 @import "tw-animate-css";
 @import "@mkbabb/glass-ui/styles";
+@import "./display-face.css";
 @import "./site.css";
 /* Glass's disclosure stylesheet (disclosure-context.css, loaded by its component, not
    through `./styles`) sets its line height from `--leading-small`, a theme
