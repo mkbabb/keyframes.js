@@ -207,7 +207,7 @@ test.describe("touch", () => {
 // ── Apple-like direct manipulation (owner 2026-11-15) ──────────────────
 // Real Chromium multi-touch (CDP Input.dispatchTouchEvent), read per frame
 // by a recorder in the die's document (cube-hand.mjs).
-import { HOST_SLICE, SEQUENCE, geometry, installRecorder, owed, parsePose, readHand, replay, sleep, stroke, turn } from "./cube-hand.mjs";
+import { HOST_SLICE, SEQUENCE, geometry, installDrawn, installRecorder, owed, parsePose, readHand, replay, sleep, stroke, turn } from "./cube-hand.mjs";
 
 const demoUrl = () => (REMOTE ? `${base}/#/cube` : `${base}/index.html#/cube`);
 
@@ -560,8 +560,9 @@ import { PNG } from "pngjs";
 const GPU = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
 
 /** In the die's document: write a pose, read the faces' boxes, hide the die, sweep a turn. */
-const installStage = (page) =>
-    page.evaluate(() => {
+const installStage = async (page) => {
+    await installDrawn(page);
+    await page.evaluate(() => {
         const el = () => document.querySelector(".graph > div");
         const frames2 = () =>
             new Promise((r) =>
@@ -603,10 +604,31 @@ const installStage = (page) =>
                     attributes: true,
                     attributeFilter: ["style"],
                 });
+                // A coast is the browser's own animation and writes nothing.
+                // The film steps it, once a frame on its own clock, so its
+                // pose and the marker still land in one commit.
+                const step = (t) => {
+                    if (!this.mark) return;
+                    const run = el().getAnimations()[0];
+                    if (run) {
+                        run.__t0 ??= run.startTime;
+                        run.pause();
+                        const at = t - run.__t0;
+                        if (at >= run.effect.getComputedTiming().endTime) run.finish();
+                        else {
+                            run.currentTime = at;
+                            this.writes.push({ e: performance.timeOrigin + performance.now(), tf: window.__drawn(el()) });
+                            this.mark.style.background = markColour(this.writes.length - 1);
+                        }
+                    }
+                    requestAnimationFrame(step);
+                };
+                requestAnimationFrame(step);
             },
             unwatch() {
                 this.mo?.disconnect();
                 this.mark?.remove();
+                this.mark = null;
                 return this.writes;
             },
             put(tf) {
@@ -640,6 +662,7 @@ const installStage = (page) =>
             },
         };
     });
+};
 
 /** Spin the die by `drive` while keeping every compositor frame; return the frames with the pose each shows. */
 const spinFilmed = async (page, cdp, drive) => {
@@ -779,9 +802,9 @@ test.describe("touch: no stray face", () => {
                     () =>
                         new Promise((done) => {
                             const el = document.querySelector(".graph > div");
-                            const tf = el.style.transform;
+                            const tf = window.__drawn(el);
                             let n = 0;
-                            const step = () => (el.style.transform !== tf ? done(false) : ++n >= 20 ? done(true) : requestAnimationFrame(step));
+                            const step = () => (window.__drawn(el) !== tf ? done(false) : ++n >= 20 ? done(true) : requestAnimationFrame(step));
                             requestAnimationFrame(step);
                         }),
                     null,

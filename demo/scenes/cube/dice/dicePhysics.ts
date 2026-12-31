@@ -222,6 +222,31 @@ export const newDie = (p: V3, value: DieValue, yaw: number): Die => ({
     labels: { ...FIRST_LABELS },
 });
 
+/** A landing's spring, from where it is and how fast it goes. */
+const landingSpring = (initial = 0, initialVelocity = 0): SpringProgress => {
+    const spring = new SpringProgress({
+        ...SETTLE_SPRING,
+        initial,
+        initialVelocity,
+        settleThreshold: 1e-3,
+        velocitySettleThreshold: 1e-2,
+        respectReducedMotion: false,
+    });
+    spring.target = 1;
+    return spring;
+};
+
+/** A die that shares nothing with the first: stepped alike, they move alike. */
+export const cloneDie = (d: Die): Die => ({
+    ...d,
+    p: [...d.p],
+    v: [...d.v],
+    q: [...d.q],
+    w: [...d.w],
+    labels: { ...d.labels },
+    settle: d.settle && { ...d.settle, spring: landingSpring(d.settle.spring.value, d.settle.spring.velocity) },
+});
+
 // ── Relabelling (reduced motion) ────────────────────────────────────
 /** The 24 turns of a cube, as integer matrices (rows), det +1. */
 const CUBE_TURNS: number[][][] = (() => {
@@ -575,15 +600,7 @@ function beginSettle(d: Die, other: Die | undefined, s: number) {
             p1[1] += dir[1] * step;
         }
     }
-    const spring = new SpringProgress({
-        ...SETTLE_SPRING,
-        initial: 0,
-        settleThreshold: 1e-3,
-        velocitySettleThreshold: 1e-2,
-        respectReducedMotion: false,
-    });
-    spring.target = 1;
-    d.settle = { from: d.q, to, p0: [...d.p], p1, spring };
+    d.settle = { from: d.q, to, p0: [...d.p], p1, spring: landingSpring() };
     d.phase = "settle";
     d.v = [0, 0, 0];
     d.w = [0, 0, 0];

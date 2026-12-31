@@ -16,7 +16,9 @@
              the table). A tap throws both; a flick throws them along it; a
              die pressed is picked up and carried (it rolls in the hand) and
              thrown on release; two fingers on a held die twist it. Space or
-             Enter throws. One frame loop, running only while something moves. -->
+             Enter throws. One frame loop, running only while a hand or a
+             tween moves a die; a throw is solved once and the browser
+             plays it (throwFlight.ts). -->
         <div class="dice-camera" :style="cameraVars">
             <div class="dice-table">
                 <div class="dice-floor grid-background" aria-hidden="true"></div>
@@ -65,6 +67,7 @@ import { DIE_FACES, valueColor, valueInk, type DieValue } from "./pips";
 import {
     ROUND,
     TABLE_TILT,
+    STEP_S,
     TILT_DEG,
     cameraFor,
     dieMatrix,
@@ -94,6 +97,8 @@ import {
     type Table,
     type V3,
 } from "./dicePhysics";
+import { sampleDie, solveThrow, stateAt, type Pose, type Throw } from "./throwFlight";
+import { canFly, takeOff, type Flight } from "../flight";
 import { createFollower, frameSeconds, stepFollower, type Follower } from "../orbital-drag/follower";
 import "./dice.css";
 
@@ -154,6 +159,8 @@ useResizeObserver(stageEl, (entries) => {
     if (!r || r.width === 0 || r.height === 0) return;
     size.w = r.width;
     size.h = r.height;
+    // A throw in the air is caught, and goes on over the new table.
+    if (land()) run();
     cam = cameraFor(size.w, size.h);
     table = tableFor(cam);
     const s = table.side;
@@ -187,20 +194,23 @@ const homes = (): [V3, V3] => {
 };
 
 // ── The paint: one transform per die and per shadow ─────────────────
-function paint() {
+/** One flat ellipse on the table under the die: wider and fainter as the die
+ *  rises off it. */
+const shadowCss = ({ p }: Pick<Pose, "p">, scale = 1) => {
     const s = table.side;
+    const lift = Math.max(0, p[2] - s / 2) / s;
+    return {
+        transform: `translate3d(${p[0]}px, ${p[1]}px, 1px) scale(${(1 + 0.35 * lift) * scale})`,
+        opacity: String(Math.max(0, 1 - 0.45 * lift)),
+    };
+};
+function paint() {
     for (let i = 0; i < 2; i++) {
         const d = dice[i]!;
         const el = dieEls[i];
         if (el) el.style.transform = dieMatrix(d, scales[i]);
         const sh = shadowEls[i];
-        if (sh) {
-            // One flat ellipse on the table under the die: wider and fainter
-            // as the die rises off it.
-            const lift = Math.max(0, d.p[2] - s / 2) / s;
-            sh.style.transform = `translate3d(${d.p[0]}px, ${d.p[1]}px, 1px) scale(${(1 + 0.35 * lift) * scales[i]!})`;
-            sh.style.opacity = String(Math.max(0, 1 - 0.45 * lift));
-        }
+        if (sh) Object.assign(sh.style, shadowCss(d, scales[i]));
     }
 }
 
@@ -238,6 +248,45 @@ const between = (d: Die, i: number, a: DiePose, b: DiePose, u: number) => {
     scales[i] = a.scale + (b.scale - a.scale) * u;
 };
 
+// ── The throw in flight ──────────────────────────────────────────────
+let flight: (Flight & { thrown: Throw }) | null = null;
+/** Hand a throw to the browser from page time `start` (ms): nothing holds a
+ *  die, so all it will do is known. False when it must stay with the loop. */
+const fly = (start: number): boolean => {
+    if (held || tweens.size || !dice.some((d) => d.phase === "air" || d.phase === "settle")) return false;
+    const els = [...dieEls, ...shadowEls];
+    if (els.length !== 4 || !els.every(canFly)) return false;
+    const thrown = solveThrow(dice, table);
+    const parts = thrown.poses.flatMap((poses, i) => {
+        const kept = sampleDie(poses);
+        const frames = (css: (pose: Pose) => Keyframe) =>
+            kept.map((k): Keyframe => ({ ...css(poses[k]!), offset: k / thrown.steps }));
+        return [
+            { el: dieEls[i]!, keyframes: frames((pose) => ({ transform: dieMatrix(pose, scales[i]) })) },
+            { el: shadowEls[i]!, keyframes: frames((pose) => shadowCss(pose, scales[i])) },
+        ];
+    });
+    flight = {
+        thrown,
+        ...takeOff(parts, start, thrown.steps * STEP_S * 1000, () => {
+            land(Infinity);
+            run();
+        }),
+    };
+    return true;
+};
+/** The pair as it is now, wherever the browser has it. */
+const present = (now = performance.now()): Die[] => (flight ? stateAt(flight.thrown, (now - flight.start) / 1000) : dice);
+/** Take the pair back as it is at `now`; true if it was in flight. */
+const land = (now?: number): boolean => {
+    if (!flight) return false;
+    present(now).forEach((d, i) => (dice[i] = d));
+    paint();
+    flight.land();
+    flight = null;
+    return true;
+};
+
 // ── The one frame loop ───────────────────────────────────────────────
 let raf = 0;
 let last = 0;
@@ -249,6 +298,10 @@ const said = shallowRef("");
 function frame(now: number) {
     raf = 0;
     const dt = last ? frameSeconds(last, now) : 1 / 60;
+    if (fly(now - dt * 1000)) {
+        last = 0;
+        return;
+    }
     last = now;
     stepTweens(dt);
     stepHeld(dt);
@@ -265,10 +318,11 @@ function frame(now: number) {
     }
 }
 const run = () => {
-    if (!raf) raf = requestAnimationFrame(frame);
+    // In flight there is nothing to step: landing asks for its own frame.
+    if (!raf && !flight) raf = requestAnimationFrame(frame);
 };
 
-const valuesUp = () => dice.map((d) => faceUp(d.q, d.labels).value) as [DieValue, DieValue];
+const valuesUp = () => present().map((d) => faceUp(d.q, d.labels).value) as [DieValue, DieValue];
 function landed() {
     const values = valuesUp();
     said.value = `${values[0]} and ${values[1]}`;
@@ -311,6 +365,7 @@ function throwBoth(flick?: V3) {
         return;
     }
     if (tweens.size) return;
+    land();
     throwDice(dice, table, { tall: tall(), rnd, ...(flick ? { flick } : {}) });
     said.value = "";
     thrown = true;
@@ -339,7 +394,7 @@ const fromCentre = (x: number, y: number) => {
 function dieAt(sx: number, sy: number): number {
     let best = -1;
     let bestD = Infinity;
-    dice.forEach((d, i) => {
+    present().forEach((d, i) => {
         const pr = project(cam, d.p);
         const dist = Math.hypot(pr.x - sx, pr.y - sy);
         if (dist < 0.8 * table.side * pr.k && dist < bestD) {
@@ -388,6 +443,7 @@ function onDown(e: PointerEvent) {
     const { sx, sy } = fromCentre(e.clientX, e.clientY);
     const i = dieAt(sx, sy);
     if (i >= 0 && !reducedMotion() && !relabelling) {
+        land();
         const d = dice[i]!;
         d.phase = "held";
         d.settle = undefined;
@@ -588,6 +644,7 @@ function dropIn(i: number) {
  */
 async function leave(single: StageDie | null): Promise<void> {
     if (held) held = null;
+    land();
     // An entrance still settling gives way to the leave.
     for (const t of tweens) t.done();
     tweens.clear();
@@ -616,6 +673,7 @@ const onTable = (die: StageDie): DiePose => {
 
 onBeforeUnmount(() => {
     if (raf) cancelAnimationFrame(raf);
+    flight?.land();
     for (const t of tweens) t.done();
     tweens.clear();
 });

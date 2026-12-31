@@ -8,6 +8,7 @@ import type { Vec2 } from "../similarity";
 import { frameSeconds } from "../follower";
 import { axisMotion, clampTo, excess, sampleAxis } from "../bounds";
 import type { AxisMotion, Interval } from "../bounds";
+import type { TurnLeft } from "../coastFlight";
 import {
     COAST_MIN_RATE,
     COAST_REST_FRACTION,
@@ -16,6 +17,7 @@ import {
     MAX_ZOOM_COAST_RATE,
     POSE_FRICTION,
     SPRING_K,
+    coastDuration,
     coastRate,
     inertiaFactorToFriction,
 } from "./inertiaDecay";
@@ -202,6 +204,19 @@ const ZOOM_MIN_RATE = 0.03;
         return false;
     };
 
+    /** The turn still to come, seen from `now` (the last frame advanced to):
+     *  only when it is all that moves, for the pan and the zoom answer to
+     *  bounds that may move under them. */
+    const turnLeft = (now: number): TurnLeft | null => {
+        const c = rotation;
+        if (!c || c.startedAt < 0 || c.fresh || panX || panY || zoom) return null;
+        const since = (now - c.startedAt) / 1000;
+        const duration = coastDuration(c.rate0, c.k) - since;
+        if (!(duration > 0)) return null;
+        const { travelled } = c;
+        return { axis, duration, at: (t) => c.sample(since + t).value - travelled };
+    };
+
     const rotate = (dir: Vec3) => (d: number) => rotateBy(dir, d);
 
     /**
@@ -271,5 +286,5 @@ const ZOOM_MIN_RATE = 0.03;
         if (coasting()) requestFrame();
     };
 
-    return { start, stop, advance, settle, friction, coasting };
+    return { start, stop, advance, settle, friction, coasting, turnLeft };
 }

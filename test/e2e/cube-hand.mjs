@@ -6,6 +6,8 @@
  *    (rAF) and every write of the orbit's transform (a MutationObserver, with
  *    its time), so a frame shows the last write made before the next frame
  *    began, whichever callback made it; and every pointer event delivered.
+ *    A coast is the browser's own animation and writes nothing: its frames
+ *    are read as drawn (`installDrawn`).
  *  · `geometry(frame)`: the die's projected centre and the arcball radius R
  *    (useOrbitalGesture's radius()), in the frame's px.
  *  · `replay(page, cdp, offset, geom, sequence)`: a recorded hand, its points
@@ -16,8 +18,33 @@
  *    daraksha.babb.dev/motion turns the die the same).
  */
 
-export const installRecorder = (frame) =>
+/** In the die's document, `window.__drawn(el)`: the orbit's transform as this
+ *  frame draws it, in the words the orbit writes (translate3d, rotate3d,
+ *  scale3d), whether it is the element's own style or an animation over it. */
+export const installDrawn = (frame) =>
     frame.evaluate(() => {
+        window.__drawn = (el) => {
+            if (!el) return "";
+            if (!el.getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.transform))) return el.style.transform;
+            const m = new DOMMatrix(getComputedStyle(el).transform);
+            const s = Math.hypot(m.m11, m.m12, m.m13);
+            const [xx, yy, zz] = [m.m11 / s, m.m22 / s, m.m33 / s];
+            // The largest of the four first, so none is read off a small one.
+            const q = [1 + xx - yy - zz, 1 - xx + yy - zz, 1 - xx - yy + zz, 1 + xx + yy + zz];
+            const i = q.indexOf(Math.max(...q));
+            const [xy, xz, yz] = [(m.m12 + m.m21) / s, (m.m13 + m.m31) / s, (m.m23 + m.m32) / s];
+            const [wx, wy, wz] = [(m.m23 - m.m32) / s, (m.m31 - m.m13) / s, (m.m12 - m.m21) / s];
+            const [x, y, z, w] = [[q[0], xy, xz, wx], [xy, q[1], yz, wy], [xz, yz, q[2], wz], [wx, wy, wz, q[3]]][i];
+            const v = Math.hypot(x, y, z);
+            const deg = (2 * Math.atan2(v, w) * 180) / Math.PI;
+            const [ax, ay, az] = v > 0 ? [x / v, y / v, z / v] : [0, 0, 1];
+            return `translate3d(${m.m41}px, ${m.m42}px, ${m.m43}px) rotate3d(${ax}, ${ay}, ${az}, ${deg}deg) scale3d(${s}, ${s}, ${s})`;
+        };
+    });
+
+export const installRecorder = async (frame) => {
+    await installDrawn(frame);
+    await frame.evaluate(() => {
         if (window.__hand) return;
         const H = (window.__hand = { on: false, f: [], m: [], ev: [] });
         const el = () => document.querySelector(".graph > div");
@@ -46,6 +73,7 @@ export const installRecorder = (frame) =>
         const loop = (t) => {
             if (!H.on) return;
             H.f.push({ t, sy: scrollY, vs: visualViewport?.scale ?? 1 });
+            if (el()?.getAnimations().length) H.m.push({ t: performance.now(), i: H.f.length - 1, tf: window.__drawn(el()) });
             ch.port2.postMessage(H.f.length - 1);
             requestAnimationFrame(loop);
         };
@@ -69,8 +97,9 @@ export const installRecorder = (frame) =>
             }
             return { f: H.f, ev: H.ev, m: H.m };
         };
-        H.pose = () => el()?.style.transform ?? "";
+        H.pose = () => window.__drawn(el());
     });
+};
 
 /** The die's projected centre and arcball radius R (frame px). */
 export const geometry = (frame) =>

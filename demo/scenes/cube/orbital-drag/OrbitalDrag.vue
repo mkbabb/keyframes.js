@@ -29,6 +29,9 @@ import { defaultTransformBounds, defaultTransformState } from "./transform";
 import { useOrbitalGesture } from "./composables/useOrbitalGesture";
 import type { OrbitFrame, OrbitState, ScrollOwner } from "./composables/useOrbitalGesture";
 import { useOrbitalInertia } from "./composables/useOrbitalInertia";
+import { turnKeyframes } from "./coastFlight";
+import { canFly, takeOff } from "../flight";
+import type { Flight } from "../flight";
 import { DEFAULT_INERTIA_FACTOR, SPRING_K } from "./composables/inertiaDecay";
 import {
     eulerDegreesToQuaternion,
@@ -57,6 +60,11 @@ import {
  *    tick are written once, when the die comes to rest. A consumer that needs
  *    the pose per frame (the slice's paper) takes the `frame` event. Nothing
  *    else in the orbit asks for a frame.
+ *  · Once only the turn is left coasting, the loop hands it to the browser's
+ *    own animation engine (coastFlight.ts) and stops: the die turns on while
+ *    the page is busy. Whatever wants the die back (a hand, the wheel, Home,
+ *    an outside write) calls `land` first, which puts the state where the
+ *    solver has it at that instant.
  */
 const props = withDefaults(
     defineProps<{
@@ -129,12 +137,19 @@ const containerStyle = computed(() =>
     props.applyTransformToContainer ? { transformStyle: "preserve-3d" as const, willChange: "transform" as const } : {},
 );
 let shownTransform = "";
+/** The state as CSS: the pan, then the attitude and the zoom. */
+const transformCss = (): [string, string] => {
+    const tl = panInPlane(G, [state.t.x, state.t.y, model.value.translate.z]);
+    const { axis, angle } = quatToAxisAngle(state.q);
+    return [
+        `translate3d(${tl[0]}px, ${tl[1]}px, ${tl[2]}px)`,
+        `rotate3d(${axis[0]}, ${axis[1]}, ${axis[2]}, ${angle * (180 / Math.PI)}deg) scale3d(${state.s}, ${state.s}, ${state.s})`,
+    ];
+};
 const writeTransform = () => {
     const el = containerRef.value;
     if (!props.applyTransformToContainer || !el) return;
-    const tl = panInPlane(G, [state.t.x, state.t.y, model.value.translate.z]);
-    const { axis, angle } = quatToAxisAngle(state.q);
-    const tf = `translate3d(${tl[0]}px, ${tl[1]}px, ${tl[2]}px) rotate3d(${axis[0]}, ${axis[1]}, ${axis[2]}, ${angle * (180 / Math.PI)}deg) scale3d(${state.s}, ${state.s}, ${state.s})`;
+    const tf = transformCss().join(" ");
     if (tf === shownTransform) return;
     shownTransform = tf;
     el.style.transform = tf;
@@ -166,6 +181,39 @@ const writeModel = (fold = false) => {
     writeTransform();
 };
 
+// ── The coast in flight ─────────────────────────────────────────────
+let flight: Flight | null = null;
+/** Hand the turn still to come to the browser; false when it must stay here. */
+const fly = (now: number): boolean => {
+    const el = containerRef.value;
+    if (!props.applyTransformToContainer || !canFly(el)) return false;
+    const turn = inertia.turnLeft(now);
+    if (!turn) return false;
+    flight = takeOff([{ el, keyframes: turnKeyframes(turn, ...transformCss()) }], now, turn.duration * 1000, () => {
+        const end = now + turn.duration * 1000;
+        land(end);
+        // The solver rests at `end` to within its last bit.
+        inertia.stop();
+    });
+    return true;
+};
+/** Take the die back where the solver has it at `now`: the state and the
+ *  inline transform first, then the flight ends, all in one task. */
+const land = (now = performance.now()) => {
+    if (!flight) return;
+    const f = flight;
+    flight = null;
+    inertia.advance(Math.max(f.start, Math.min(now, f.start + f.duration)));
+    stale = true;
+    writeTransform();
+    f.land();
+};
+/** Stop the coast where it stands. */
+const stopCoast = () => {
+    land();
+    inertia.stop();
+};
+
 // ── THE frame loop: one requestAnimationFrame for the whole orbit ────
 // The wheel's follower, the coast, the spring home and the gesture's commit
 // all run here, once a frame; the loop stops itself when nothing is live.
@@ -174,6 +222,7 @@ let frameHandle = 0;
 let dirty = false;
 const tick = (now: number) => {
     frameHandle = 0;
+    land(now);
     const wheel = gesture.flushWheel(now);
     const owed = wheel === "owed";
     // The hand at the frame's own instant (K2): resampled, never ahead of
@@ -186,7 +235,10 @@ const tick = (now: number) => {
         stale = true;
         writeTransform();
     }
-    if (coasting || homing || owed || hand === "settling") requestFrame();
+    if (homing || owed || hand === "settling") requestFrame();
+    else if (coasting) {
+        if (!fly(now)) requestFrame();
+    }
     // At rest the model catches up, once: never while a hand or a wheel stream
     // still holds the die (the loop idles between a 60 Hz hand's samples and a
     // stream's events, and each commit is the readout, every emit and whatever
@@ -270,7 +322,7 @@ const gesture = useOrbitalGesture({
     // (the external-write watch below does, the moment one lands).
     onGestureStart: () => {
         home = null;
-        inertia.stop();
+        stopCoast();
     },
     onGestureEnd: (release) => {
         commitNow();
@@ -324,6 +376,7 @@ const stepHome = (now: number): boolean => {
 };
 /** The pose at rest at home (identity, no pan, scale 1). */
 const atHome = () =>
+    !flight &&
     Math.abs(state.q[3]) > 1 - 1e-6 && Math.hypot(state.t.x, state.t.y) < 0.5 && Math.abs(state.s - 1) < 1e-3;
 const putPose = (to: OrbitPose) => {
     state.q = [...to.q];
@@ -332,7 +385,7 @@ const putPose = (to: OrbitPose) => {
     writeModel(true);
 };
 const goTo = (to: OrbitPose) => {
-    inertia.stop();
+    stopCoast();
     gesture.dropOwed();
     if (reducedMotion()) {
         const el = containerRef.value;
@@ -433,7 +486,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-    inertia.stop();
+    stopCoast();
     fade?.cancel();
     if (frameHandle) cancelAnimationFrame(frameHandle);
     clearTimeout(restTimer);
@@ -466,7 +519,7 @@ watch(
     ([x, y, z]) => {
         const q = eulerDegreesToQuaternion(x, y, z);
         if (Math.abs(quatDot(q, state.q)) >= 1 - 1e-12) return;
-        inertia.stop();
+        stopCoast();
         state.q = quatCanonical(q);
         model.value.quaternion = [state.q[0], state.q[1], state.q[2], state.q[3]];
         writeTransform();
@@ -478,7 +531,7 @@ watch(
     () => model.value.quaternion,
     (q) => {
         if (!q || Math.abs(quatDot(q, state.q)) >= 1 - 1e-12) return;
-        inertia.stop();
+        stopCoast();
         state.q = quatCanonical(q);
         writeTransform();
     },
@@ -492,6 +545,9 @@ watch(
         const eps = 1e-9;
         if (Math.abs(x - state.t.x) < eps && Math.abs(y - state.t.y) < eps && Math.abs(s - state.s) < eps)
             return;
+        // A coasting turn turns on, from the pan and zoom written.
+        if (flight) requestFrame();
+        land();
         state.t = { x, y };
         state.s = s;
         writeTransform();

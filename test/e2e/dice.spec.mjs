@@ -197,7 +197,8 @@ const installPairRecorder = (page) =>
             const dice = [...document.querySelectorAll(".dice-stage .die")];
             R.f.push({
                 t,
-                tf: dice.map((d) => d.style.transform),
+                // As drawn: a throw in flight is the browser's own animation.
+                tf: dice.map((d) => (d.getAnimations().length ? getComputedStyle(d).transform : d.style.transform)),
                 bodies: dice.every((d) => getComputedStyle(d).visibility === "visible" && [...d.querySelectorAll(".die-face")].every((f) => getComputedStyle(f).opacity === "1")),
                 // Read only when asked (a style read per face would weigh on the frames gate).
                 pips: R.fades ? [...document.querySelectorAll(".dice-stage .die-pips")].map((p) => Number(getComputedStyle(p).opacity)) : [],
