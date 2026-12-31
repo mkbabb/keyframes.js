@@ -2,11 +2,11 @@
  * C3-KF-02 / C3-KF-03 (OD19 repair 3) — Home's backdrop (the hero Aurora) takes
  * the scenes' one load path. Its loader is registered under home's id, so
  * `loadScene(home)` (the switch's pre-transition await) resolves the backdrop
- * module, the idle warm covers it, and opening the dock's Scene list warms
- * Home's row with the scenes'. A move into Home never fetches the chunk inside
+ * module, the idle warm covers it, and the dock's open Scene list warms
+ * Home's row with the scenes' (never in the opening itself). A move into Home never fetches the chunk inside
  * the swap, and the new-state capture never holds a still-pending backdrop.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
@@ -22,7 +22,14 @@ describe("Home's backdrop is warmed and loaded like a scene", () => {
         expect(mod?.HERO_AURORA_OPACITY_CEILING).toBeTypeOf("number");
     });
 
-    it("opening the Scene list warms Home's row with the scenes'", async () => {
+    it("the Scene list warms Home's row with the scenes', after it has landed and one to an idle period", async () => {
+        const frames: FrameRequestCallback[] = [];
+        const idles: Array<() => void> = [];
+        const runAll = async (queue: Array<(t: number) => void>) => {
+            for (const run of queue.splice(0)) run(performance.now());
+            await flushPromises();
+            await nextTick();
+        };
         const warmed: string[] = [];
         const wrapper = mount(
             defineComponent(() => () =>
@@ -41,15 +48,42 @@ describe("Home's backdrop is warmed and loaded like a scene", () => {
             ),
             { attachTo: document.body },
         );
+        // The list's arrival, held open by hand.
+        let land = (): void => {};
+        const landed = new Promise<void>((resolve) => (land = resolve));
+        const proto = Element.prototype as { getAnimations?: unknown };
+        const before = proto.getAnimations;
+        proto.getAnimations = function (this: Element) {
+            return this.getAttribute("role") === "listbox"
+                ? [{ effect: { getComputedTiming: () => ({ endTime: 200 }) }, finished: landed }]
+                : [];
+        };
+        vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+        vi.stubGlobal("requestIdleCallback", (cb: () => void) => idles.push(cb));
+        vi.stubGlobal("cancelIdleCallback", () => {});
         try {
             // The keyboard opens reka's Select (jsdom has no pointer capture).
             await wrapper.find('[aria-label="Scene"]').trigger("keydown", { key: "Enter" });
             await flushPromises();
-            await nextTick();
-            expect(warmed).toContain(HOME_SCENE_ID);
-            expect(warmed).toEqual(expect.arrayContaining(["sequence", "spring"]));
+            for (let i = 0; i < 3; i++) {
+                await runAll(frames);
+                await runAll(idles);
+            }
+            expect(document.querySelector("[role=listbox]")).not.toBeNull();
+            expect(warmed).toEqual([]);
+
+            land();
+            await flushPromises();
+            for (let n = 1; n <= 3; n++) {
+                await runAll(idles);
+                expect(warmed).toHaveLength(n);
+            }
+            expect(warmed).toEqual([HOME_SCENE_ID, "sequence", "spring"]);
         } finally {
             wrapper.unmount();
+            vi.unstubAllGlobals();
+            if (before) proto.getAnimations = before;
+            else delete proto.getAnimations;
         }
     });
 });

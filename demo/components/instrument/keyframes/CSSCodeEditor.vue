@@ -14,10 +14,10 @@
          above it.
 
          KF-CE-14 + KF-CE-10 — the well has THREE states, and the demo's
-         largest module is never an empty hard-bordered box: while the chunk
-         is in flight the well is `aria-busy` under the producer's `Skeleton`
-         sheen (the same primitive-as-sheen the app shell's Suspense fallback
-         uses); if the boot REJECTS (a chunk fetch failed offline, a worker
+         largest module is never an empty hard-bordered box: until the editor
+         is ready the well is `aria-busy` and shows the buffer's text plainly
+         (`PlainCode`, the editor's own font, gutter, wrapping and inks), so
+         opening the surface waits on nothing; if the boot REJECTS (a chunk fetch failed offline, a worker
          URL 404'd) the well says so in an alert with the reason and a Retry
          that re-runs the boot — the rejected boot promise is dropped, not
          cached, so the retry is a real second attempt. The frame is the Card
@@ -40,18 +40,21 @@
                 :style="{ minBlockSize: contentHeight ? `max(${height}, ${contentHeight}px)` : height }"
                 :aria-busy="phase === 'pending' || phase === 'booting' ? 'true' : undefined"
             ></div>
-            <!-- X-DS r7 pass 11 (KF-C11-01): the sheen (glass's infinite
-                 breathe) mounts only once the well has a box and the boot has
-                 begun. A well force-mounted in the hidden Keyframes pane is
-                 `pending`, busy but with no Skeleton, so a pane that is never
-                 opened carries no looping animation. -->
-            <Skeleton
-                v-if="phase === 'booting'"
-                class="absolute inset-0"
-                aria-hidden="true"
-            />
+            <!-- The text the editor will hold, until it holds it: in flow over
+                 the box, so the well stands at its height from the first frame,
+                 and it fades off the drawn editor. -->
+            <Transition name="plain-code">
+                <PlainCode
+                    v-if="modelValue && (phase === 'pending' || phase === 'booting')"
+                    class="code-well__plain"
+                    :text="modelValue"
+                    :font="font"
+                    :line-numbers="lineNumbers"
+                    :padding="padding"
+                />
+            </Transition>
             <div
-                v-else-if="phase === 'failed'"
+                v-if="phase === 'failed'"
                 role="alert"
                 class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
             >
@@ -182,18 +185,20 @@ import { useMediaQuery, useResizeObserver } from "@vueuse/core";
 // (KF-CE-29 — with the specifier resolving, the cast is load-bearing).
 import DarkTheme from "./monaco-themes/Dracula.json";
 import LightTheme from "./monaco-themes/GitHub.json";
+import PlainCode from "./PlainCode.vue";
+import { codeFont } from "./utils/codeFont";
 import { CODE_INK } from "./utils/codeTokens";
 import { Card } from "@mkbabb/glass-ui/card";
 import { useGlobalDark } from "@mkbabb/glass-ui/dark";
-import { clampIOSNoZoomFontSize } from "@utils/iosTextEntry";
 import { formatEditorCSS } from "@utils/formatEditorCSS";
 import { debounce } from "@utils/helpers";
+import { surfaceLanded } from "@utils/surfaceLanded";
+import { surfacesLeft } from "@utils/surfacesLeft";
+import { idle, whenIdle } from "@utils/whenIdle";
 import { toast } from "@mkbabb/glass-ui/toast";
-// `Skeleton` and `Button` are root-barrel-only at glass-ui 7.0.0 (no
-// `./skeleton` subpath — the record's killed #2); the root barrel is already
-// on the app's eager graph (the ribbon, the shell's Suspense fallback), so
-// this import adds no chunk.
-import { Button, Skeleton } from "@mkbabb/glass-ui";
+// `Button` is root-barrel-only at glass-ui 7.0.0; the root barrel is already on
+// the app's eager graph (the ribbon), so this import adds no chunk.
+import { Button } from "@mkbabb/glass-ui";
 
 
 // X-DS pass 4 (KF-C4-01) — THE WELL'S GROUND IS THE APP'S. The vendored
@@ -365,8 +370,7 @@ const wellGround = computed(() => (forcedColors.value ? "Canvas" : "var(--muted)
 const contentHeight = ref(0);
 
 /** pending → booting → ready, or booting → failed (Retry re-enters booting).
- *  `pending` holds until the well first has a box (KF-C11-01): a well in the
- *  hidden pane is busy, but mounts no Skeleton and so runs no breathe loop. */
+ *  `pending` holds until the well first has a box (KF-C11-01). */
 const phase = ref<"pending" | "booting" | "ready" | "failed">("pending");
 const bootError = ref<string>();
 
@@ -473,6 +477,7 @@ const initEditor = async () => {
     phase.value = "booting";
     bootError.value = undefined;
     let m: typeof Monaco;
+    const evaluated = monaco === undefined;
     try {
         m = await bootMonaco();
     } catch (e: unknown) {
@@ -489,6 +494,9 @@ const initEditor = async () => {
     // Lost the race: the component unmounted while the chunk loaded. Do not
     // create an editor over the now-detached container.
     if (disposed || !containerEl.value) return;
+    // The chunk's evaluation was one task; the editor is another.
+    if (evaluated) await idle();
+    if (disposed || !containerEl.value) return;
 
     if (!forcedColors.value) defineGroundedTheme(m, isDark.value);
     editor = m.editor.create(el, {
@@ -497,8 +505,8 @@ const initEditor = async () => {
         // KF-CE-21: the accessible name of the input area.
         ariaLabel: props.ariaLabel,
         theme: themeName(),
-        // KF-CE-20 — the font (family from `--font-mono`): `fontOptions()`.
-        ...fontOptions(),
+        fontLigatures: true,
+        ...font.value,
         minimap: { enabled: false },
         // X-DS r4 pass 5 (KF-C24-02) — matching the bracket under the cursor
         // stays; the bracket-pair rainbow goes (below, on the model).
@@ -629,7 +637,7 @@ watch(
     () => [props.fontSize, props.lineNumbers, props.padding] as const,
     ([fontSize, lineNumbers, padding]) => {
         editor?.updateOptions({
-            fontSize: clampIOSNoZoomFontSize(fontSize),
+            ...codeFont(fontSize),
             lineNumbers: lineNumbers ? "on" : "off",
             padding: { top: padding, bottom: padding },
         });
@@ -653,61 +661,27 @@ const formatCSSContent = async () => {
     toast({ title: "CSS formatted", tone: "success" });
 };
 
-// X.KF.W13X · KFA-81 (stall limb, ESC-r4shell-1, COHESION §0fa item 3) — the
-// boot runs PAST THE PANE'S FIRST PAINT, in the first idle period after it.
-// Called inline from `onMounted`, Monaco's chunk evaluation, `editor.create`
-// and its first layout landed in the very frame that mounts the pane, so a
-// scene entry that reveals the Keyframes surface stalled ~0.5 s before its
-// first frame could present. The well paints at once under its Skeleton
-// (`phase === 'booting'`) and the editor fills it when the page is idle:
-// `requestIdleCallback` where the engine ships it (the house idiom of
-// `warmScenesAtIdle` and the Keyframes warm), else one task past the next
-// paint. It waits on the frame, never on a clock: no fixed delay. Retry stays
-// a direct boot (a user act wants its answer now). The outgoing editor's
-// teardown takes the same seat (`onUnmounted`): a scene swap unmounts one pane
-// and mounts the next inside one frame, and Monaco's dispose is no part of the
-// destination's first paint.
-const whenPainted = (run: () => void) => {
-    if ("requestIdleCallback" in window) requestIdleCallback(run);
-    else requestAnimationFrame(() => setTimeout(run));
+// X.KF.W13X · KFA-81 (stall limb) — THE BOOT WAITS FOR THE SURFACE TO SETTLE.
+// Monaco's evaluation and its first editor are two long tasks (a third of a
+// second on a phone), and in the frames that open the surface they held the
+// press and the pane's entrance. The well shows its text at once; the boot
+// starts when the menu that was pressed has left and the pane has arrived, and
+// its two tasks take an idle period each. Retry stays a direct boot (a user act
+// wants its answer now). The outgoing editor's teardown waits for idle too
+// (`onUnmounted`): a scene swap unmounts one pane and mounts the next inside
+// one frame.
+const bootWhenSettled = async () => {
+    await Promise.all([
+        surfacesLeft('[role="menu"], [role="listbox"]'),
+        surfaceLanded(containerEl.value?.closest("[data-surface-panel]")),
+    ]);
+    await idle();
+    if (!disposed) await initEditor();
 };
-// OD19-ALL (editor open) — a box that arrives on a pane OPEN boots one frame
-// later still: the observer reports inside the reveal frame, and an idle
-// period could open before that frame rendered, so `editor.create` forced the
-// whole revealed pane's layout inside its own task (a 70–77 ms frame, 28–30 ms
-// of it forced layout, LoAF). After one animation frame the pane is laid out
-// and painted, and the editor's task lays out only itself.
-const initAfterPaint = () =>
-    requestAnimationFrame(() =>
-        whenPainted(() => {
-            if (!disposed) void initEditor();
-        }),
-    );
 
 // The font the editor measures (Monaco keys its font-measurement cache on it):
-// one source for the editor and for the warm below.
-// KF-CE-20 (W6-M, the token-read half; the pipeline is EDITOR-UNIT's) —
-// the family was the bare literal `"Fira Code"`, with NO generic
-// fallback and bypassing `--font-mono` entirely. It was latent only
-// because `style.css` self-hosts the OFL payload on the same page: any
-// load failure, any consumer that does not ship that payload, and Monaco
-// silently renders whatever the platform picks for an unresolvable
-// family — with no `monospace` behind it to catch the fall. The token is
-// the demo's single mono authority (`--font-mono: "Fira Code",
-// monospace`, declared in `style.css`'s `@theme`), and reading it here
-// takes BOTH halves at once: the editor follows the same family every
-// other code surface reads, and the generic fallback arrives with it.
-// Monaco takes a CSS font-family STRING, not an element, so the value is
-// resolved once off the document element at create time rather than
-// re-read per frame; the literal below is the last resort if the
-// stylesheet has not applied yet, and it is a GENERIC, never a face.
-const fontOptions = () => ({
-    fontLigatures: true,
-    fontSize: clampIOSNoZoomFontSize(props.fontSize),
-    fontFamily:
-        getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() ||
-        "monospace",
-});
+// one record for the editor, the warm below and the plain text (`codeFont`).
+const font = computed(() => codeFont(props.fontSize));
 
 // The first `editor.create` on a page measures the font (character widths,
 // read through forced layouts of Monaco's own measuring nodes): the
@@ -727,7 +701,8 @@ function warmFontMeasurement(m: typeof Monaco): void {
     try {
         m.editor
             .create(box, {
-                ...fontOptions(),
+                fontLigatures: true,
+                ...font.value,
                 automaticLayout: false,
                 dimension: { width: 240, height: 48 },
                 minimap: { enabled: false },
@@ -747,23 +722,16 @@ function warmFontMeasurement(m: typeof Monaco): void {
 // (`bootMonaco`: the imports, the worker env, the css language) and, one idle
 // period later, the font measurement (`warmFontMeasurement`); never an editor
 // in the well, never a geometry read of it, so a hidden well stays unlaid-out
-// and the open pays the well's own `editor.create` alone. It is the SAME idle seat the boot takes
-// (KFA-81): a well that already has a box when that period comes boots in it,
-// so there is still one idle callback per mount; a box that arrives later
-// boots in an idle period of its own. A failed warm is dropped like a failed
+// and the open pays the well's own `editor.create` alone. A well
+// that already has a box by then is booting (`bootWhenSettled`), and warms
+// nothing. A failed warm is dropped like a failed
 // boot, so the real boot retries the fetch and surfaces its error.
-let mountIdleDone = false;
 onMounted(() =>
-    whenPainted(() => {
-        mountIdleDone = true;
-        if (disposed) return;
-        if (bootQueued) {
-            void initEditor();
-            return;
-        }
+    whenIdle(() => {
+        if (disposed || bootQueued) return;
         bootMonaco().then(
             (m) =>
-                whenPainted(() => {
+                whenIdle(() => {
                     if (!disposed && !editor) warmFontMeasurement(m);
                 }),
             () => {
@@ -793,9 +761,7 @@ useResizeObserver(containerEl, (entries) => {
     if (bootQueued) return;
     bootQueued = true;
     phase.value = "booting";
-    // Before the mount's idle period the boot rides it (above); after, it
-    // takes the next one.
-    if (mountIdleDone) initAfterPaint();
+    void bootWhenSettled();
 });
 
 onUnmounted(() => {
@@ -804,7 +770,7 @@ onUnmounted(() => {
     stopFlipSettled();
     const outgoing = editor;
     editor = undefined;
-    if (outgoing) whenPainted(() => outgoing.dispose());
+    if (outgoing) whenIdle(() => outgoing.dispose());
 });
 
 // The ONE exposed member (KF-CE-27). `setValue`/`getValue`/`editor()` had no
@@ -852,13 +818,26 @@ defineExpose({
     flex: 1 0 auto;
 }
 .code-well__body {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: minmax(max-content, 1fr) / minmax(0, 1fr);
     flex: 1 0 auto;
 }
+.code-well__box,
+.code-well__plain {
+    grid-area: 1 / 1;
+}
 .code-well__box {
-    flex: 1 1 0;
     contain: size;
+}
+/* It comes in with its text (the pane formats it first) and goes once the
+   editor has drawn the same lines beneath it. */
+.plain-code-enter-active,
+.plain-code-leave-active {
+    transition: opacity 160ms var(--ease-out);
+}
+.plain-code-enter-from,
+.plain-code-leave-to {
+    opacity: 0;
 }
 /* X-DS r8 pass 10 (KF-C10x-03) — THE WELL GIVES BACK THE LAYER'S EDGE. Since
    KF-C9x-02 the well sits in glass's ConfiguratorLayer, whose 1 px border

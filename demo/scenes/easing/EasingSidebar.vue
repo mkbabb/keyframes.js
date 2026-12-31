@@ -69,6 +69,7 @@
                     :clipped="gapLeavesFrame"
                     :label="`${demo.currentEasingName.value} curve`"
                 />
+                <MountTurn>
                 <EasingPicker
                     v-show="!showGapPlot"
                     :key="seat.key.value"
@@ -79,6 +80,7 @@
                     label="Easing curve editor"
                     @update:model-value="seat.onPickerChange"
                 />
+                </MountTurn>
 
                 <!-- BG-8 (the honest catalogue gap, quiet): a named engine curve
                      the editor cannot seat by name — the tile + header literal
@@ -160,6 +162,7 @@ import {
     type SeatTruth,
 } from "@composables/useEasingPickerSeat";
 import type { EasingDemoContext } from "./easingKeys";
+import { MountTurn } from "@components/instrument/pane/composables/useMountTurns";
 import SheetResetButton from "@components/instrument/pane/SheetResetButton.vue";
 import { useSheetReset } from "@components/instrument/pane/composables/useSheetReset";
 

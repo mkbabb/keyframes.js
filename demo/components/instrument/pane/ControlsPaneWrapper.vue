@@ -107,6 +107,7 @@
                              the menubar band (ControlsPaneWrapper.css), so a
                              surface taller than the rail scrolls HERE while the
                              persistent ribbon below stays in view. -->
+                        <MountTurn>
                         <component
                             :is="isMobileLayout ? 'div' : FadingScroll"
                             v-bind="
@@ -158,6 +159,7 @@
                                 </template>
                             </ChannelControls>
                         </component>
+                        </MountTurn>
                     </template>
 
                     <!-- X.KF.W13V.s2 (§0cw ESC-s-1 (b)) — a master-clock channel
@@ -183,10 +185,9 @@
 
                     <!-- Persistent controls ribbon (its actions address one
                          Animation's keyframes, so a Sequence host carries none). -->
-                    <RibbonBar
-                        v-if="storedControls.selectedAnimation && !selectedIsSequence"
-                        :stored-controls="storedControls"
-                    />
+                    <MountTurn v-if="storedControls.selectedAnimation && !selectedIsSequence">
+                        <RibbonBar :stored-controls="storedControls" />
+                    </MountTurn>
                 </component>
             </div>
         </component>
@@ -298,11 +299,10 @@
                 </Select>
             </div>
             <!-- An upright phone's pane is not born with the sheet: it is
-                 mounted when the visitor reaches for the Controls seat (or by
-                 the press, when nothing came first), parked unseen, and
-                 carried into this slot when the sheet opens and back to its
-                 park when it closes (the Teleport below), so no later press
-                 waits on the pane's mount. `display: contents`: the pane is the
+                 mounted a part at a time while the page is idle, parked unseen,
+                 and carried into this slot once the opening sheet's plate
+                 shows, and back to its park when it has closed (the Teleport
+                 below), so the press waits for none of it. `display: contents`: the pane is the
                  sheet region's body row, as if it stood here itself. -->
             <div v-if="!isShortLayout" ref="paneSlot" class="sheet-pane-slot"></div>
             <ReusePaneBody v-else />
@@ -372,6 +372,7 @@ import {
 } from "vue";
 import type { StageReserve, TransportChannel } from "../transport/transportSource";
 import { afterViewTransition, viewTransitionRunning } from "@utils/viewTransition";
+import { whenIdle } from "@utils/whenIdle";
 import ChannelControls from "./channel-controls/ChannelControls.vue";
 import RibbonBar from "./RibbonBar.vue";
 import SheetResetButton from "./SheetResetButton.vue";
@@ -379,6 +380,7 @@ import { SHEET_RESET_KEY, provideSheetReset } from "./composables/useSheetReset"
 import { PANE_SHOWN_KEY } from "./composables/usePaneShown";
 import SequenceTimeline from "../timeline/SequenceTimeline.vue";
 import { useControlsLayout } from "./composables/useControlsLayout";
+import { MountTurn, onNextFrame, provideMountTurns } from "./composables/useMountTurns";
 import { useStageReserve } from "./composables/useStageReserve";
 import type { SheetRung } from "./composables/useStageReserve";
 import { FOLD_EDGES_KEY, useFoldLanding } from "./composables/useFoldLanding";
@@ -897,43 +899,83 @@ const { api: sheetResetSeat, carried: resetCarried } = provideSheetReset(
 );
 provide(SHEET_RESET_KEY, sheetResetSeat);
 
-// ── P2f — the upright phone's pane, mounted on intent and parked ────────
-// The first Controls press used to mount the whole pane inside its own frame
-// (a 140 to 190 ms task on a 4x phone before the sheet's first frame). On an
-// upright phone the pane is now mounted when the visitor reaches for the
-// Controls seat (its pointerenter, pointerdown or focus, about 100 ms ahead of
-// the click; AnimationControlsGroup relays it to `warmPane`), or by the press
-// itself when nothing came first. It is never mounted at idle: the pane is the
-// scene's own, so an idle mount would land after every load and every scene
-// change, for a pane nobody opened (the reason T.G9 dropped the editor's idle
-// warm). Once mounted it is carried (not remounted) into the sheet's slot
-// while the sheet shows, and back to a hidden park when it has gone; parked,
-// it reads nothing per frame (`paneShown`, usePaneShown.ts). The landscape
-// rail and the desktop column keep the pane where they always had it.
+// ── P2f — the upright phone's pane, mounted ahead and parked ────────────
+// The first Controls press used to mount the whole pane: a 200 ms task on a
+// 4x phone before the sheet's first frame. Reaching for the seat could not
+// help there: on a touch screen the hand "enters" the seat at the press. The
+// pane is now mounted while the page is idle, after the scene has landed, one
+// part to an idle period (`useMountTurns`: whole, the mount held a playing
+// scene still for that same 200 ms), parked unseen. A press that comes first
+// takes the parts left by the frame.
+// The press opens the sheet alone. The pane is carried into its slot (not
+// remounted) in the frame after the plate starts to show, and fades in there;
+// it goes back to the park when the sheet has gone. Parked, it reads nothing
+// per frame (`paneShown`, usePaneShown.ts). The landscape rail and the desktop
+// column keep the pane where they always had it.
 const uprightPhone = computed(() => isMobileLayout.value && !isShortLayout.value && showSheet.value);
 const paneWarm = shallowRef(false);
+const paneSeated = shallowRef(false);
 const paneSlot = useTemplateRef<HTMLElement>("paneSlot");
 const panePark = useTemplateRef<HTMLElement>("panePark");
 /** Where the pane stands: the open sheet's slot, else its park; none until warm. */
 const paneHome = computed<HTMLElement | null>(() =>
-    uprightPhone.value && paneWarm.value ? (paneSlot.value ?? panePark.value ?? null) : null,
+    uprightPhone.value && paneWarm.value
+        ? ((paneSeated.value ? paneSlot.value : null) ?? panePark.value ?? null)
+        : null,
 );
-/** The visitor reaches for the Controls seat: mount the pane, unseen, ahead of the press. */
-const warmPane = (): void => {
-    if (uprightPhone.value) paneWarm.value = true;
-};
-// A press that nothing came before mounts the pane with the sheet, as before.
+const { whole: paneWhole, hurry: hurryPane } = provideMountTurns(
+    () => uprightPhone.value,
+    () => props.storedControls.isControlsPanelOpen === true,
+);
+onMounted(() => {
+    watch(
+        uprightPhone,
+        (upright, _was, onCleanup) => {
+            if (!upright || paneWarm.value) return;
+            let cancel = afterViewTransition(() => {
+                cancel = whenIdle(() => {
+                    paneWarm.value = true;
+                });
+            });
+            onCleanup(() => cancel());
+        },
+        { immediate: true },
+    );
+});
 watch(
     () => props.storedControls.isControlsPanelOpen,
     (open) => {
-        if (open) warmPane();
+        if (!open || !uprightPhone.value) return;
+        paneWarm.value = true;
+        hurryPane();
     },
     { immediate: true },
 );
+// The plate shows and the pane is whole: carry it in, a frame later.
+watch(
+    () => uprightPhone.value && props.storedControls.isControlsPanelOpen && !sheetArriving.value && paneWhole.value && paneHome.value !== null,
+    (ready, _was, onCleanup) => {
+        if (!ready || paneSeated.value) return;
+        onCleanup(
+            onNextFrame(() => {
+                paneSeated.value = true;
+                void nextTick(() => {
+                    const pane = panePort();
+                    if (typeof pane?.animate !== "function") return;
+                    const ease = getComputedStyle(pane).getPropertyValue("--ease-out").trim() || "ease-out";
+                    pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SHEET_REDUCED_MS, easing: ease, fill: "backwards" });
+                });
+            }),
+        );
+    },
+    { immediate: true, flush: "post" },
+);
+watch(sheetMounted, (mounted) => {
+    if (!mounted) paneSeated.value = false;
+});
 /** The pane can be seen: in the sheet's slot on an upright phone; elsewhere always. */
 const paneShown = computed(() => !uprightPhone.value || (paneHome.value !== null && paneHome.value === paneSlot.value));
 provide(PANE_SHOWN_KEY, paneShown);
-defineExpose({ warmPane });
 
 // ── KF-M1 — the visible-stage reserve (D-2 · D-3 · D-28) ──────────────
 // The sheet is portalled to <body>, so it is found by its own class.
