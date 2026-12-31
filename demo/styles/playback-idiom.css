@@ -182,8 +182,14 @@
 
 /* A playing clock on a glass Slider nobody is using (@composables/usePlayhead):
    the fill and the handle stand at the clock's own fraction, frame by frame,
-   with no glide between frames. Glass writes the handle's fraction inline, so
+   with no glide between frames. `--playhead` is written on the two of them,
+   and nothing inside them inherits it: a frame restyles what it moves. Glass writes the handle's fraction inline, so
    the clock's is important: the end a finger takes is the end it sees. */
+@property --playhead {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
 [data-playhead] :is(.slider-range, .slider-thumb) {
     --slider-p: var(--playhead) !important;
     --slider-step-duration: 0s;
