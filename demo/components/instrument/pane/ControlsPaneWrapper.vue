@@ -167,10 +167,9 @@
                          host is born for it; its one surface is the Timeline pane
                          in Sequence mode — the items as lanes, re-timed on the lane,
                          the master scrub as the playhead. -->
+                    <MountTurn v-for="host in sequenceHosts" :key="host.name">
                     <component
                         :is="isMobileLayout ? 'div' : FadingScroll"
-                        v-for="host in sequenceHosts"
-                        :key="host.name"
                         v-show="storedControls.selectedAnimation == host.name"
                         v-bind="
                             isMobileLayout
@@ -182,6 +181,7 @@
                     >
                         <SequenceTimeline :source="host.sequence" />
                     </component>
+                    </MountTurn>
 
                     <!-- Persistent controls ribbon (its actions address one
                          Animation's keyframes, so a Sequence host carries none). -->

@@ -101,8 +101,8 @@ describe("UIA-KF-242 — opening the scene list warms every scene", () => {
         trig.focus();
         trig.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         await vi.waitFor(() => expect(document.querySelector("[role=listbox]")).toBeTruthy());
-        await nextTick();
-        expect(new Set(warm.mock.calls.map((c) => c[0]))).toEqual(new Set(["home", ...SCENES.map((s) => s.id)]));
+        // After the list has landed, one to an idle period (home-backdrop-warm.test.ts).
+        await vi.waitFor(() => expect(new Set(warm.mock.calls.map((c) => c[0]))).toEqual(new Set(["home", ...SCENES.map((s) => s.id)])));
         w.unmount();
     });
 });

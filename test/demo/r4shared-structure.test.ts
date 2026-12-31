@@ -138,6 +138,7 @@ describe("limb (a) — the pane is instrument/pane; transport/ keeps the dock an
         expect(names("demo/components/instrument/pane/composables")).toEqual([
             "useControlsLayout.ts",
             "useFoldLanding.ts",
+            "useMountTurns.ts",
             "usePaneHover.ts",
             "usePaneShown.ts",
             "useSheetReset.ts",
