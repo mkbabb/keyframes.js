@@ -14,6 +14,8 @@ import {
     notFoundPagePlugin,
     sceneChunkMapPlugin,
     sheetStyleHasPlugin,
+    sliderFollowPlugin,
+    textInPlacePlugin,
 } from "./scripts/build/vite";
 
 import tailwindcss from "@tailwindcss/postcss";
@@ -352,6 +354,8 @@ export default defineConfig((mode) => {
                 ...defaultPlugins,
                 deferLazyCSSPlugin(["vendor-monaco"]),
                 sheetStyleHasPlugin(),
+                sliderFollowPlugin(),
+                textInPlacePlugin(),
                 criticalCSSPlugin(),
                 notFoundPagePlugin(),
                 sceneChunkMapPlugin(lazyChunks),
@@ -381,7 +385,7 @@ export default defineConfig((mode) => {
                 minify: true,
                 sourcemap: false,
             },
-            plugins: [...defaultPlugins],
+            plugins: [...defaultPlugins, textInPlacePlugin()],
         };
     } else {
         // Dev mode: serve the demo app with HMR.
