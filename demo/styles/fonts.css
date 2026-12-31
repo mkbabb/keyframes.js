@@ -1,7 +1,9 @@
-/* The OFL woff2 corpus (Fira Code mono + the sans face) is DELIBERATELY
-   excluded from the glass-ui `styles` index (loaded once, self-contained base64
-   @font-face, no external request). The app MUST import it or --font-mono:
-   "Fira Code" silently renders the SF Mono/Menlo fallback. This is the
-   AUTHORITATIVE Fira Code payload. The app's entry imports it (main.ts); the
-   embed slice takes glass's faces as files instead (embed.css). */
-@import "@mkbabb/glass-ui/styles/fonts";
+/* Glass's faces as files (Plus Jakarta Sans, Fira Code, IBM Plex Sans; OFL),
+   each fetched once text set in it is drawn. Glass's `styles` leaves them out:
+   an app MUST import them or --font-mono silently renders the platform's mono.
+   They used to come written into the stylesheet, 99 KB of its 158 compressed,
+   so nothing could be painted until every face had arrived. The build's head
+   preloads the two the first paint is set in (firstLoadPlugin).
+   A sheet of its own: Tailwind's compiled sheet resolves every relative url
+   against style.css, and these resolve beside glass's own file. */
+@import "@mkbabb/glass-ui/styles/font-files";

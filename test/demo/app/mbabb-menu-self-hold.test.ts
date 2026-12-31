@@ -24,6 +24,8 @@ import { defineComponent, nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import { GlassDock } from "@mkbabb/glass-ui/dock";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
+// The menu asks for this chunk as it opens: here first, so no test ends with it on its way.
+import "@app/dock/menu/OwnerAvatar.vue";
 import MbabbMenu from "@app/dock/menu/MbabbMenu.vue";
 import ChromeDock from "@app/dock/ChromeDock.vue";
 
@@ -190,8 +192,16 @@ describe("G-KFW13-1 — the dock is held by the MENU, not by a prop from the App
             await nextTick();
             await nextTick();
             expect(dock.vm.isHeld).toBe(false);
-            // glass 11.0.2: the release grace (800 ms) then the one idle
-            // window (6000 ms) — 6800 ms to the collapse.
+            // The close sends focus back to the trigger once it has painted.
+            // The mouse that opened the menu still rests on the dock, and
+            // holds it open (glass's own rule); the returned focus does not.
+            expect(document.activeElement).toBe(trigger.element);
+            vi.advanceTimersByTime(7_000);
+            await nextTick();
+            expect(dock.vm.expanded).toBe(true);
+            // The mouse moves off the dock: with the menu's hold gone, the idle
+            // window (6000 ms at most) runs to the collapse.
+            window.dispatchEvent(new window.PointerEvent("pointermove", { pointerType: "mouse", clientX: 600, clientY: 600 }));
             vi.advanceTimersByTime(7_000);
             await nextTick();
             expect(dock.vm.expanded).toBe(false);

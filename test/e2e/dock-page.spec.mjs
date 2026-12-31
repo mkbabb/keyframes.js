@@ -147,9 +147,22 @@ const PAINTED = () => {
             if (!html().matches(":active-view-transition") || !anims.length) return requestAnimationFrame(look);
             const at = anims.map((a) => a.currentTime);
             const end = Math.max(...anims.map((a) => a.effect.getComputedTiming().endTime));
+            // The quarter points are read on the swap's own clock, the one its
+            // fades and the fold's trade run on (`--kf-swap-clock`, 0.21 s:
+            // the lateral clock's length on glass 11.1.1), the end at the last
+            // animation's end. From glass 11.1.2 the docks' glides ride the
+            // dock spring on its own clock to within 0.1 % of rest (0.43 s):
+            // the same path (half at 76 ms, 0.9 at 158 ms), with a settle tail
+            // inside 2 px of the rest after it. Where the property is not set
+            // (a build before it), the swap's clock is the run's end, as before.
+            const probe = document.createElement("i");
+            probe.style.transitionDuration = "var(--kf-swap-clock, 0s)";
+            document.body.append(probe);
+            const clock = parseFloat(getComputedStyle(probe).transitionDuration) * 1000 || end;
+            probe.remove();
             anims.forEach((a) => a.pause());
             const points = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-                anims.forEach((a) => (a.currentTime = f * end));
+                anims.forEach((a) => (a.currentTime = f === 1 ? end : f * clock));
                 return { f, ...window.__painted() };
             });
             anims.forEach((a, i) => {
@@ -174,14 +187,15 @@ const FRAMES = () => {
             const root = document.documentElement;
             const vt = root.matches(":active-view-transition");
             const p = window.__painted();
-            // The new page's image, once it stands (its box is laid out).
+            // The new page's image, once it stands: laid out, its width is in px
+            // (before that the style reads the sheet's own `100%`).
             const image = vt ? getComputedStyle(root, "::view-transition-new(root)") : null;
             mine.push({
                 t,
                 vt,
                 top: p.top?.w ?? null,
                 bottom: p.bottom?.w ?? null,
-                page: image && parseFloat(image.width) > 0 ? Number(image.opacity) : null,
+                page: image && image.width.endsWith("px") && parseFloat(image.width) > 0 ? Number(image.opacity) : null,
             });
             requestAnimationFrame(loop);
         };
@@ -222,8 +236,11 @@ const CELLS = {
     "844x390": { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 };
 
-/** Open the main dock as a hand does: a hover on a desk, a tap on a phone. */
+/** Open the main dock as a hand does: a hover on a desk, a tap on a phone. The
+ *  mouse comes from elsewhere on the page: glass's dock opens for a pointer
+ *  that moves onto it, not for one that is first seen there. */
 async function openDock(page, touch) {
+    if (!touch) await page.mouse.move(5, 5);
     const box = await page.locator(".glass-dock").first().boundingBox();
     if (touch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     else await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -557,10 +574,12 @@ test.describe("painted, on a slow phone", () => {
             await page.waitForTimeout(2500);
             await openDock(page, true);
             await page.addStyleTag({ content: INK_THE_PLATE });
+            // A swap longer than glass's fold, so the fold always ends inside it.
+            await page.addStyleTag({ content: ":root { --route-lateral-clock: 0.7s !important; }" });
             const dock = await page.locator('[data-dock-tether="top"] .glass-dock').first().boundingBox();
             const centre = dock.x + dock.width / 2;
             // Whether glass's morph ended while the swap still ran: the case
-            // this cell is for (at 1x the morph outlasts the swap).
+            // this cell is for (on its own clock the swap ends first).
             await page.evaluate(() => {
                 window.__morphEndedInSwap = false;
                 let was = false;

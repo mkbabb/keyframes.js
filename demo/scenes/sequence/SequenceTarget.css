@@ -187,9 +187,9 @@
    frame. Without the forward fill each row leaves its layer the frame it lands,
    inside its own motion, and removing the class changes no pixel. */
 .seq-stage.is-powering-on .seq-row {
-    /* LAST-TEN KF-26 — a panel-scale entrance on glass's panel spring, not a
-       private 420 ms curve. */
-    animation: seq-lane-drop var(--duration-fast, 200ms) var(--spring-panel) backwards;
+    /* LAST-TEN KF-26 — a panel-scale entrance, not a private 420 ms curve.
+       0.2 s on glass's ease-out, so each row lands without passing its rest. */
+    animation: seq-lane-drop var(--duration-fast, 200ms) var(--ease-out) backwards;
     animation-delay: calc(var(--row-index, 0) * 20ms);
 }
 @keyframes seq-lane-drop {

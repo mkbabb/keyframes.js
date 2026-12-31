@@ -305,10 +305,6 @@ const tetherPath = computed(() => {
    The single declaration was the whole failure: the sibling caption in the same
    colour at full opacity passes everywhere. */
 
-@media (prefers-reduced-motion: reduce) {
-    .square-tether,
-    .square-legend {
-        transition: none;
-    }
-}
+/* Reduced motion keeps both fades: they are opacity alone (glass's
+   reduced-motion rule used to turn them into cuts). */
 </style>

@@ -107,6 +107,7 @@
                              the menubar band (ControlsPaneWrapper.css), so a
                              surface taller than the rail scrolls HERE while the
                              persistent ribbon below stays in view. -->
+                        <MountTurn>
                         <component
                             :is="isMobileLayout ? 'div' : FadingScroll"
                             v-bind="
@@ -158,6 +159,7 @@
                                 </template>
                             </ChannelControls>
                         </component>
+                        </MountTurn>
                     </template>
 
                     <!-- X.KF.W13V.s2 (§0cw ESC-s-1 (b)) — a master-clock channel
@@ -165,10 +167,9 @@
                          host is born for it; its one surface is the Timeline pane
                          in Sequence mode — the items as lanes, re-timed on the lane,
                          the master scrub as the playhead. -->
+                    <MountTurn v-for="host in sequenceHosts" :key="host.name">
                     <component
                         :is="isMobileLayout ? 'div' : FadingScroll"
-                        v-for="host in sequenceHosts"
-                        :key="host.name"
                         v-show="storedControls.selectedAnimation == host.name"
                         v-bind="
                             isMobileLayout
@@ -180,13 +181,13 @@
                     >
                         <SequenceTimeline :source="host.sequence" />
                     </component>
+                    </MountTurn>
 
                     <!-- Persistent controls ribbon (its actions address one
                          Animation's keyframes, so a Sequence host carries none). -->
-                    <RibbonBar
-                        v-if="storedControls.selectedAnimation && !selectedIsSequence"
-                        :stored-controls="storedControls"
-                    />
+                    <MountTurn v-if="storedControls.selectedAnimation && !selectedIsSequence">
+                        <RibbonBar :stored-controls="storedControls" />
+                    </MountTurn>
                 </component>
             </div>
         </component>
@@ -212,10 +213,12 @@
         <!-- An upright phone's sheet truly closes: it is there only while the
              controls are open (the transport dock's Controls seat opens it),
              so the stage holds the screen at rest. It arrives and leaves by a
-             fade on the site's own clock (`fadeSheet`, `sheetLeaving`): on
-             its way out the plate fades where it stands, and glass closes the
-             dialog only once it is at opacity 0, so glass's drop to its chrome
-             floor and its removal are never seen. A short landscape phone
+             fade on the site's own clock (`fadeSheet`, `sheetLeaving`; under
+             reduced motion it arrives by glass's own fade): on
+             its way out the plate and glass's frost under it fade where they
+             stand, and glass closes the dialog only once they are at opacity
+             0, so glass's drop to its chrome floor and its removal are never
+             seen. A short landscape phone
              keeps the side rail, always shown. -->
         <!-- KF-SKEL-9 — the `controls-drawer--stage-*` emission is DELETED (the
              decision is the emitter's, taken whole in `AnimationControlsGroup`;
@@ -296,11 +299,10 @@
                 </Select>
             </div>
             <!-- An upright phone's pane is not born with the sheet: it is
-                 mounted when the visitor reaches for the Controls seat (or by
-                 the press, when nothing came first), parked unseen, and
-                 carried into this slot when the sheet opens and back to its
-                 park when it closes (the Teleport below), so no later press
-                 waits on the pane's mount. `display: contents`: the pane is the
+                 mounted a part at a time while the page is idle, parked unseen,
+                 and carried into this slot once the opening sheet's plate
+                 shows, and back to its park when it has closed (the Teleport
+                 below), so the press waits for none of it. `display: contents`: the pane is the
                  sheet region's body row, as if it stood here itself. -->
             <div v-if="!isShortLayout" ref="paneSlot" class="sheet-pane-slot"></div>
             <ReusePaneBody v-else />
@@ -370,6 +372,7 @@ import {
 } from "vue";
 import type { StageReserve, TransportChannel } from "../transport/transportSource";
 import { afterViewTransition, viewTransitionRunning } from "@utils/viewTransition";
+import { whenIdle } from "@utils/whenIdle";
 import ChannelControls from "./channel-controls/ChannelControls.vue";
 import RibbonBar from "./RibbonBar.vue";
 import SheetResetButton from "./SheetResetButton.vue";
@@ -377,6 +380,8 @@ import { SHEET_RESET_KEY, provideSheetReset } from "./composables/useSheetReset"
 import { PANE_SHOWN_KEY } from "./composables/usePaneShown";
 import SequenceTimeline from "../timeline/SequenceTimeline.vue";
 import { useControlsLayout } from "./composables/useControlsLayout";
+import { PHONE_QUERY, SHEET_DETENTS, SHORT_PHONE_QUERY, UPRIGHT_PHONE_QUERY } from "./sheetDetents";
+import { MountTurn, onNextFrame, provideMountTurns } from "./composables/useMountTurns";
 import { useStageReserve } from "./composables/useStageReserve";
 import type { SheetRung } from "./composables/useStageReserve";
 import { FOLD_EDGES_KEY, useFoldLanding } from "./composables/useFoldLanding";
@@ -411,6 +416,12 @@ const props = defineProps<{
     // declaration; until then it is declared so it does not fall through.
     stageMode?: "subject" | "editor" | "storyboard" | undefined;
     isPlaying: boolean;
+    /** The page's first pane: the store it finds is what the address asked for
+     *  (or a press that came before the pane), so its sheet is born as the
+     *  store says. A pane that arrives with a change of scene is born shut. */
+    first?: boolean;
+    /** The stage already keeps the room of the open sheet. */
+    stageHeld?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -550,8 +561,10 @@ const selectedControlHosts = computed(() =>
 // the compositor carried its seats past its ends, and the width then landed
 // 79 to 96 % in one frame. A pane mounted inside a running transition mounts
 // its host in the first frame after it, fading in (`arrive`). Outside a swap
-// (the first load, a panel opening) the host mounts with the pane, as before.
-const hostArrives = viewTransitionRunning();
+// (a panel opening) the host mounts with the pane, as before. On a desk or a
+// landscape phone the page's first pane arrives in the same way, a frame after
+// the frame that holds it: mounted together they were one task.
+const hostArrives = viewTransitionRunning() || (!!props.first && !matchMedia(UPRIGHT_PHONE_QUERY).matches);
 const hostShown = ref(!hostArrives);
 let stopArrival: (() => void) | null = null;
 onMounted(() => {
@@ -570,9 +583,9 @@ const shownControlHosts = computed(() => (hostShown.value ? selectedControlHosts
 // (`controls-pane--awaiting`), or a landscape phone's whole side sheet
 // (`data-awaiting`: its frosted plate is the pane's frame there). In the frame the host mounts it fades in whole,
 // frame and controls together, over glass's entrance clock (200 ms,
-// ease-out). An animation of its own (WAAPI), not a CSS one: glass's
-// reduced-motion reset shortens every CSS animation to 0.01 ms, and reduced
-// motion is a fade, never a cut.
+// ease-out). A Web Animation on whichever element is the pane's frame in that
+// frame (the pane body, or the portalled side sheet); it runs the same under
+// reduced motion, a fade, never a cut.
 const awaiting = computed(() => !hostShown.value);
 watch(
     hostShown,
@@ -632,13 +645,13 @@ provide(
 
 // ── T.H3-ADOPT — the mobile Sheet open/detent state (was useSheetState) ──────
 // The 1023px mobile boundary (the SAME the sheet CSS + the mount-reset use).
-const isMobileLayout = useMediaQuery("(max-width: 1023px)");
+const isMobileLayout = useMediaQuery(PHONE_QUERY);
 
 // MOBILE MOUNT-RESET (peek by default) — the S.G1 S1a three-writer peek cure
 // head, preserved: on the mobile layout the sheet is born at PEEK per scene
 // entry (the wrapper remounts per scene via the group superKey boundary), so
 // this setup-time reset overrides the store's persisted/default open fact.
-if (isMobileLayout.value) {
+if (isMobileLayout.value && !props.first) {
     emit("setControlsPanelOpen", false);
 }
 
@@ -668,13 +681,14 @@ if (isMobileLayout.value) {
 // rests the rail (304px at 844, the stage's centred subject clear of it at 540),
 // OPEN 0.46 keeps the subject's centre clear (the sheet's edge at 456 > 422),
 // FULL 0.6 is the editing room.
-const isShortLayout = useMediaQuery("(max-width: 1023px) and (max-height: 500px)");
+const isShortLayout = useMediaQuery(SHORT_PHONE_QUERY);
+const detents = computed(() => (isShortLayout.value ? SHEET_DETENTS.short : SHEET_DETENTS.upright));
 const sheetSide = computed(() => (isShortLayout.value ? "right" : "bottom"));
 // An upright phone has no resting peek: the sheet is closed (absent) or at
 // OPEN or FULL. PEEK is the landscape rail's rest only; 0 says "none".
-const PEEK_SNAP = computed(() => (isShortLayout.value ? 0.36 : 0));
-const OPEN_SNAP = computed(() => (isShortLayout.value ? 0.46 : 0.36));
-const FULL_SNAP = computed(() => (isShortLayout.value ? 0.6 : 1));
+const PEEK_SNAP = computed(() => detents.value.peek);
+const OPEN_SNAP = computed(() => detents.value.open);
+const FULL_SNAP = computed(() => detents.value.full);
 const snapPoints = computed(() =>
     isShortLayout.value
         ? [PEEK_SNAP.value, OPEN_SNAP.value, FULL_SNAP.value]
@@ -714,12 +728,16 @@ const sheetStyle = computed(() =>
 // a null or a flick onto 0 reads as peek.
 const atFull = shallowRef(false);
 // An upright phone's sheet arrives and leaves by a fade on the site's own
-// clock. On its way out, the dialog stays open at the rung it stood on while
-// the plate fades; once the fade has run, glass closes it, unseen. (glass's own
-// exit fade ended, with no fill, before its spring exit did, so the plate
-// showed again at the chrome floor and was then removed in one frame.) The
-// fade is a Web Animation: glass's reduced-motion rule zeroes every CSS
-// transition, and reduced motion asks for a short fade, never a cut.
+// clock (arriving, it fades in as glass's detent sheet rises into place). On
+// its way out, the dialog stays open at the rung it stood on while the plate
+// fades where it stands; once the fade has run, glass closes it, unseen
+// (glass's own exit slides a sheet with detents off on its spring). The fade
+// is a Web Animation: it turns round from the opacity it has, and the close
+// waits on it. It runs on glass's `--sheet-fade` on the sheet's root, which
+// the plate and glass's frost under it both paint at, so the
+// two never part. Reduced motion leaves by the same fade, shorter, and arrives
+// by glass's own: there glass fades a sheet with detents in where it stands,
+// the plate and its frost on one clock.
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const SHEET_IN_MS = 200;
 const SHEET_OUT_MS = 180;
@@ -729,33 +747,40 @@ const sheetFading = shallowRef(false);
 // mounts the pane and can run long), so its whole fade is seen.
 const sheetArriving = shallowRef(false);
 let sheetFade: Animation | null = null;
+const cancelFade = (): void => {
+    sheetFade?.cancel();
+    sheetFade = null;
+};
 /** The plate's opacity as it reads now (null when there is no plate). */
 const sheetOpacity = (): number | null => {
     const el = sheetEl();
     return el ? Number(getComputedStyle(el).opacity) : null;
 };
-/** Fade the plate from `from` to `to`; null when there is no plate. */
+/** Fade the plate and its frost from `from` to `to` (glass's `--sheet-fade`
+ *  on the sheet's root, the plate's parent); null when there is no plate. */
 const fadeSheet = (from: number, to: 0 | 1): Animation | null => {
     const el = sheetEl();
-    if (!el || typeof el.animate !== "function") return null;
-    sheetFade?.cancel();
+    const root = el?.parentElement?.closest<HTMLElement>('[data-slot="sheet"]');
+    if (!el || !root || typeof root.animate !== "function") return null;
+    cancelFade();
     const fallback = to === 1 ? "ease-out" : "ease-in";
     const token = getComputedStyle(el).getPropertyValue(`--${fallback}`).trim();
+    // Filled both ways: a fade started as the sheet arrives can take a start
+    // time a little after the next frame's (Chromium, on a loaded machine),
+    // and with no backward fill that frame painted the plate whole.
     const timing = (easing: string): KeyframeAnimationOptions => ({
         duration: reducedMotion.value ? SHEET_REDUCED_MS : to === 1 ? SHEET_IN_MS : SHEET_OUT_MS,
         easing,
-        fill: "forwards",
+        fill: "both",
     });
-    const frames = [{ opacity: from }, { opacity: to }];
-    let fade: Animation;
+    const frames = [{ "--sheet-fade": from }, { "--sheet-fade": to }];
     try {
-        fade = el.animate(frames, timing(token || fallback));
+        sheetFade = root.animate(frames, timing(token || fallback));
     } catch {
         // An easing this engine cannot read (a `linear()` token on an older one).
-        fade = el.animate(frames, timing(fallback));
+        sheetFade = root.animate(frames, timing(fallback));
     }
-    sheetFade = fade;
-    return fade;
+    return sheetFade;
 };
 const endFade = (): void => {
     // glass returns focus to the opener when the dialog closes on a focus
@@ -766,6 +791,28 @@ const endFade = (): void => {
     atFull.value = false;
     restPort();
 };
+const arrive = (from: number): void => {
+    sheetArriving.value = false;
+    bornHeld.value = false;
+    const fade = fadeSheet(from, 1);
+    fade?.finished.then(() => {
+        if (sheetFade === fade) cancelFade();
+    }, () => {});
+};
+/** A plate that is not on the page yet. Under reduced motion glass's own fade
+ *  brings it in (a fade of the site's over it ended first, and the plate dipped
+ *  back to glass's in its next frame). */
+function arriveNew(): void {
+    if (reducedMotion.value) return;
+    sheetArriving.value = true;
+    void nextTick(() =>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                if (sheetArriving.value) arrive(0);
+            }),
+        ),
+    );
+}
 watch(
     () => props.storedControls.isControlsPanelOpen,
     (open, was) => {
@@ -788,31 +835,19 @@ watch(
         sheetFading.value = false;
         if (!open) atFull.value = false;
         if (!open || !upright) return;
-        const arrive = (from: number): void => {
-            sheetArriving.value = false;
-            const fade = fadeSheet(from, 1);
-            fade?.finished.then(() => {
-                if (sheetFade !== fade) return;
-                fade.cancel();
-                sheetFade = null;
-            }, () => {});
-        };
         // A plate still shown (on its way out) turns back from where it is.
         if (shown !== null) {
             void nextTick(() => arrive(shown));
             return;
         }
-        sheetArriving.value = true;
-        void nextTick(() =>
-            requestAnimationFrame(() =>
-                requestAnimationFrame(() => {
-                    if (sheetArriving.value) arrive(0);
-                }),
-            ),
-        );
+        arriveNew();
     },
 );
-onBeforeUnmount(() => sheetFade?.cancel());
+// The page's first pane, born with its sheet open, arrives as a press's does;
+// where the stage already keeps the sheet's room, it keeps it.
+const bornHeld = shallowRef(props.first === true && props.stageHeld === true);
+if (props.first && props.storedControls.isControlsPanelOpen && isMobileLayout.value && !isShortLayout.value) arriveNew();
+onBeforeUnmount(cancelFade);
 const activeSnap = computed<number | null>({
     get: () =>
         !props.storedControls.isControlsPanelOpen && !sheetFading.value
@@ -872,7 +907,13 @@ const onSheetOutside = (e: Event): void => {
     const target = original?.target ?? e.target;
     if ((original && keptPresses.has(original)) || (target instanceof Element && target.closest(KEEPS_SHEET))) {
         e.preventDefault();
+        return;
     }
+    // reka takes whatever held focus as the dialog mounted for its trigger, and
+    // a press on the trigger closes nothing. A change of scene leaves focus on
+    // the scene's host, so the whole stage was the trigger of a sheet that
+    // opened with the scene: a press there closes it here.
+    if (original?.type === "pointerdown") emit("setControlsPanelOpen", false);
 };
 
 // ── With one channel, Reset is a labelled row at the section's foot ──
@@ -882,43 +923,83 @@ const { api: sheetResetSeat, carried: resetCarried } = provideSheetReset(
 );
 provide(SHEET_RESET_KEY, sheetResetSeat);
 
-// ── P2f — the upright phone's pane, mounted on intent and parked ────────
-// The first Controls press used to mount the whole pane inside its own frame
-// (a 140 to 190 ms task on a 4x phone before the sheet's first frame). On an
-// upright phone the pane is now mounted when the visitor reaches for the
-// Controls seat (its pointerenter, pointerdown or focus, about 100 ms ahead of
-// the click; AnimationControlsGroup relays it to `warmPane`), or by the press
-// itself when nothing came first. It is never mounted at idle: the pane is the
-// scene's own, so an idle mount would land after every load and every scene
-// change, for a pane nobody opened (the reason T.G9 dropped the editor's idle
-// warm). Once mounted it is carried (not remounted) into the sheet's slot
-// while the sheet shows, and back to a hidden park when it has gone; parked,
-// it reads nothing per frame (`paneShown`, usePaneShown.ts). The landscape
-// rail and the desktop column keep the pane where they always had it.
+// ── P2f — the upright phone's pane, mounted ahead and parked ────────────
+// The first Controls press used to mount the whole pane: a 200 ms task on a
+// 4x phone before the sheet's first frame. Reaching for the seat could not
+// help there: on a touch screen the hand "enters" the seat at the press. The
+// pane is now mounted while the page is idle, after the scene has landed, one
+// part to an idle period (`useMountTurns`: whole, the mount held a playing
+// scene still for that same 200 ms), parked unseen. A press that comes first
+// takes the parts left by the frame.
+// The press opens the sheet alone. The pane is carried into its slot (not
+// remounted) in the frame after the plate starts to show, and fades in there;
+// it goes back to the park when the sheet has gone. Parked, it reads nothing
+// per frame (`paneShown`, usePaneShown.ts). The landscape rail and the desktop
+// column keep the pane where they always had it.
 const uprightPhone = computed(() => isMobileLayout.value && !isShortLayout.value && showSheet.value);
 const paneWarm = shallowRef(false);
+const paneSeated = shallowRef(false);
 const paneSlot = useTemplateRef<HTMLElement>("paneSlot");
 const panePark = useTemplateRef<HTMLElement>("panePark");
 /** Where the pane stands: the open sheet's slot, else its park; none until warm. */
 const paneHome = computed<HTMLElement | null>(() =>
-    uprightPhone.value && paneWarm.value ? (paneSlot.value ?? panePark.value ?? null) : null,
+    uprightPhone.value && paneWarm.value
+        ? ((paneSeated.value ? paneSlot.value : null) ?? panePark.value ?? null)
+        : null,
 );
-/** The visitor reaches for the Controls seat: mount the pane, unseen, ahead of the press. */
-const warmPane = (): void => {
-    if (uprightPhone.value) paneWarm.value = true;
-};
-// A press that nothing came before mounts the pane with the sheet, as before.
+const { whole: paneWhole, hurry: hurryPane } = provideMountTurns(
+    () => uprightPhone.value,
+    () => props.storedControls.isControlsPanelOpen === true,
+);
+onMounted(() => {
+    watch(
+        uprightPhone,
+        (upright, _was, onCleanup) => {
+            if (!upright || paneWarm.value) return;
+            let cancel = afterViewTransition(() => {
+                cancel = whenIdle(() => {
+                    paneWarm.value = true;
+                });
+            });
+            onCleanup(() => cancel());
+        },
+        { immediate: true },
+    );
+});
 watch(
     () => props.storedControls.isControlsPanelOpen,
     (open) => {
-        if (open) warmPane();
+        if (!open || !uprightPhone.value) return;
+        paneWarm.value = true;
+        hurryPane();
     },
     { immediate: true },
 );
+// The plate shows and the pane is whole: carry it in, a frame later.
+watch(
+    () => uprightPhone.value && props.storedControls.isControlsPanelOpen && !sheetArriving.value && paneWhole.value && paneHome.value !== null,
+    (ready, _was, onCleanup) => {
+        if (!ready || paneSeated.value) return;
+        onCleanup(
+            onNextFrame(() => {
+                paneSeated.value = true;
+                void nextTick(() => {
+                    const pane = panePort();
+                    if (typeof pane?.animate !== "function") return;
+                    const ease = getComputedStyle(pane).getPropertyValue("--ease-out").trim() || "ease-out";
+                    pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SHEET_REDUCED_MS, easing: ease, fill: "backwards" });
+                });
+            }),
+        );
+    },
+    { immediate: true, flush: "post" },
+);
+watch(sheetMounted, (mounted) => {
+    if (!mounted) paneSeated.value = false;
+});
 /** The pane can be seen: in the sheet's slot on an upright phone; elsewhere always. */
 const paneShown = computed(() => !uprightPhone.value || (paneHome.value !== null && paneHome.value === paneSlot.value));
 provide(PANE_SHOWN_KEY, paneShown);
-defineExpose({ warmPane });
 
 // ── KF-M1 — the visible-stage reserve (D-2 · D-3 · D-28) ──────────────
 // The sheet is portalled to <body>, so it is found by its own class.
@@ -932,7 +1013,7 @@ useStageReserve({
     // The stage makes room as the plate starts to show, not at the press:
     // while the plate waits for its first painted frame, the stage keeps its
     // rest layout.
-    rung: computed(() => (sheetArriving.value ? "peek" : rung.value)),
+    rung: computed(() => (sheetArriving.value && !bornHeld.value ? "peek" : rung.value)),
     peek: PEEK_SNAP,
     open: OPEN_SNAP,
     sheetEl,
@@ -1058,10 +1139,18 @@ watch(
     visibility: hidden;
 }
 /* The upright phone sheet (portalled, so unscoped): on its way out it holds
-   opacity 0 until glass removes it, and takes no press (the fade itself is the
-   wrapper's Web Animation). */
+   at 0 until glass removes it, and takes no press (the fade itself is the
+   wrapper's Web Animation). The hold is glass's `--sheet-fade` on the sheet's
+   root, so glass's frost under the plate holds with it. */
 .controls-drawer-content[data-side="bottom"][data-leaving] {
-    opacity: 0;
     pointer-events: none;
+}
+/* The sheet floats clear of the screen's edges on all four sides and keeps its
+   larger corner, its frost with it. */
+[data-slot="sheet"]:has(> .controls-drawer-content) {
+    --radius-surface: var(--radius-3xl);
+}
+[data-slot="sheet"]:has(> .controls-drawer-content[data-side="bottom"][data-leaving]) {
+    --sheet-fade: 0;
 }
 </style>

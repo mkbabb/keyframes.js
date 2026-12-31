@@ -2,19 +2,19 @@
     <!-- The phone dock's one scrub: the selected channel's playhead on glass's
          timeline slider, the elapsed range its fill. It carries no "time"
          label (the bar says it); its accessible name is "Time". The face has
-         a definite inline size, so the dock's other seats keep theirs, and it
-         takes glass's larger touch band (`.scrub-rail`) on a coarse pointer.
+         a definite inline size, so the dock's other seats keep theirs; on a
+         coarse pointer glass gives it a 44 px touch band.
          This component is the read-back's render boundary: a playing frame
          re-renders the slider and nothing else in the dock. -->
-    <div class="transport-scrub scrub-rail" @pointerdown.capture="onPointerDown">
+    <div ref="rail" class="transport-scrub" @pointerdown.capture="onPointerDown">
         <Slider
             variant="scrubber"
             aria-label="Time"
-            :value-text="() => `${Math.round(t * 100)} %`"
+            :value-text="() => `${Math.round(head * 100)} %`"
             :min="0"
             :max="1"
             :step="0.01"
-            :model-value="[t]"
+            :model-value="[head]"
             @update:model-value="onInput"
             @value-commit="onCommit"
         />
@@ -22,10 +22,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onScopeDispose, shallowRef, watch } from "vue";
+import { computed, inject, onScopeDispose, shallowRef, useTemplateRef, watch } from "vue";
 import { Slider } from "@mkbabb/glass-ui/slider";
 import { useDemoTicker } from "@composables/useDemoTicker";
 import { useDragScrub } from "@composables/useDragScrub";
+import { usePlayhead } from "@composables/usePlayhead";
 import { GROUP_PAINTS_KEY } from "./transportSource";
 
 const { getT, scrub, isPlaying } = defineProps<{
@@ -89,6 +90,14 @@ const { dragging, onPointerDown } = useDragScrub({
         wake();
         emit("scrubEnd");
     },
+});
+
+/** What the slider is given. */
+const head = usePlayhead(useTemplateRef<HTMLElement>("rail"), {
+    value: () => t.value,
+    max: () => 1,
+    playing: () => isPlaying,
+    held: () => dragging.value,
 });
 
 const onInput = (value: number[] | undefined): void => {

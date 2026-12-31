@@ -14,7 +14,7 @@
  *     on mount, "Scene ready" on unmount).
  */
 import { onMounted, onUnmounted, inject } from "vue";
-import { Skeleton } from "@mkbabb/glass-ui";
+import { Skeleton } from "@mkbabb/glass-ui/skeleton";
 import { Card } from "@mkbabb/glass-ui/card";
 import { SCENE_ANNOUNCER_KEY } from "@components/instrument/transport/injectionKeys";
 
@@ -51,13 +51,8 @@ onUnmounted(() => announce?.("Scene ready"));
     }
 }
 
-/* Reduced motion keeps the threshold (it is a delay, not motion) and drops the
-   fade: the plate appears whole at 150 ms. */
-@media (prefers-reduced-motion: reduce) {
-    .scene-skeleton {
-        animation-duration: 0s;
-    }
-}
+/* Reduced motion keeps the threshold and the fade: it is opacity alone (the
+   rule that dropped it stood while glass's reduced-motion reset cut it). */
 
 .scene-skeleton__plate {
     position: relative;

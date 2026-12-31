@@ -12,8 +12,12 @@ import type { Plugin } from "vite";
  * hitch the hero's spin (62 to 92 ms frames at 4x).
  *
  * `skip` names chunks the page never warms at idle (the heavy vendors).
+ * `onIntent` lists some of them all the same, with their own stylesheets, under
+ * the name a page fetches them by when it is reached for (the keyframes
+ * editor's, when the dock's surfaces menu opens): the page's script names what
+ * it wants and never a vendor's chunk (proof:publish).
  */
-export function sceneChunkMapPlugin(skip: readonly string[] = []): Plugin {
+export function sceneChunkMapPlugin(skip: readonly string[] = [], onIntent: Readonly<Record<string, readonly string[]>> = {}): Plugin {
     return {
         name: "kf-scene-chunk-map",
         enforce: "post",
@@ -52,6 +56,13 @@ export function sceneChunkMapPlugin(skip: readonly string[] = []): Plugin {
                     };
                     walk(chunk);
                     map[chunk.name] = [...files];
+                }
+                for (const [name, wanted] of Object.entries(onIntent)) {
+                    map[name] = wanted.flatMap((vendor) => {
+                        const chunk = [...chunks.values()].find((c) => c.name === vendor);
+                        if (!chunk) throw new Error(`kf-scene-chunk-map: the build has no ${vendor} chunk`);
+                        return [chunk.fileName, ...(chunk.viteMetadata?.importedCss ?? [])];
+                    });
                 }
                 const json = JSON.stringify(map).replace(/</g, "\\u003c");
                 return html.replace("</head>", `<script type="application/json" id="kf-scene-chunks">${json}</script>\n</head>`);

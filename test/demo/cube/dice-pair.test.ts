@@ -123,8 +123,8 @@ describe("the pair", () => {
 
     it("under reduced motion a throw relabels the dice where they lie: no transform changes, the pips fade across (never a cut), the values are said", async () => {
         reduce = true;
-        // The fades are Web Animations (a reduced-motion reset zeroes CSS
-        // transitions); each run is held until the test lets it finish.
+        // The pips' fades are Web Animations; each run is held until the test
+        // lets it finish.
         const runs: Array<{ el: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions; finish: () => void; cancelled: boolean }> = [];
         // jsdom has no Element.animate: this one stands in for the test.
         Object.defineProperty(Element.prototype, "animate", {

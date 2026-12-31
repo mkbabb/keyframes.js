@@ -396,8 +396,8 @@ describe("X.KF.W11.h · G-KFW11-8 — the amiga scene repair", () => {
                 expect(exemplar.has(required)).toBe(true); // the exemplar's own bytes
                 expect(canvas.getAttribute(required)).toBeTruthy(); // the borrow
             }
-            expect(subject).toContain("kf-focus-ring");
-            expect(canvas.className).toContain("kf-focus-ring");
+            expect(subject).toMatch(/class="[^"]*\bfocus-ring\b/);
+            expect(canvas.classList.contains("focus-ring")).toBe(true);
 
             // The describedby target is REAL and reachable (the canvas's own
             // fallback content — the accessible subtree of a replaced element).

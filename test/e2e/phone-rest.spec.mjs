@@ -12,7 +12,9 @@
  * - The sheet leaves by a fade where it stands (Close, and a tap on the
  *   stage): its opacity never rises once it falls, its top edge holds while
  *   it shows, and no shown plate is removed in one frame. Under reduced
- *   motion it arrives and leaves by a short fade, never a cut.
+ *   motion it arrives and leaves by a short fade, never a cut. Glass's frost
+ *   under the plate (its graded halo) never shows more than the plate, in
+ *   or out.
  * - The die's side reaches the screen's width over 2.2 at 390x844 at rest;
  *   the folded top dock is a circle (square within 1 px).
  * - Opened, the controls (the sheet and the dock band under it) take less
@@ -209,10 +211,16 @@ for (const vp of [
                 const sample = () =>
                     page.evaluate(() => {
                         window.__plate = [];
+                        window.__frost = [];
                         const tick = () => {
                             const s = document.querySelector(".controls-drawer-content");
                             const b = s?.getBoundingClientRect();
                             window.__plate.push(b && b.height > 0 ? { top: b.top, o: Number(getComputedStyle(s).opacity) } : null);
+                            // Glass's frost under the plate, where it shows more than the plate does.
+                            const halo = document.querySelector('[data-slot="glass-graded-halo"]');
+                            const ho = halo ? Number(getComputedStyle(halo).opacity) : 0;
+                            const po = b && b.height > 0 ? Number(getComputedStyle(s).opacity) : 0;
+                            if (ho > po + 0.05) window.__frost.push(+(ho - po).toFixed(2));
                             if (window.__plate.length < 150) requestAnimationFrame(tick);
                         };
                         requestAnimationFrame(tick);
@@ -226,6 +234,7 @@ for (const vp of [
                 const arrive = (await page.evaluate(() => window.__plate)).filter((t) => t !== null && t.o > 0.02);
                 expect(arrive.length).toBeGreaterThanOrEqual(3);
                 expect(arrive[0].o).toBeLessThan(0.5);
+                expect(await page.evaluate(() => window.__frost), "arriving: the frost shows more than the plate").toEqual([]);
 
                 const closes = [
                     ["Close", () => page.locator('.controls-drawer-content [data-slot="dialog-close"]').tap()],
@@ -259,6 +268,7 @@ for (const vp of [
                     // A fade, not a cut: frames between whole and gone.
                     const mid = f.slice(start).filter((t) => t !== null && t.o > 0.05 && t.o < 0.95);
                     expect(mid.length, `${how}: frames in the fade`).toBeGreaterThanOrEqual(2);
+                    expect(await page.evaluate(() => window.__frost), `${how}: the frost shows more than the plate`).toEqual([]);
                     expect(await sheetTop(page)).toBeNull();
                     await expect(seat).toHaveAttribute("aria-expanded", "false");
                 }

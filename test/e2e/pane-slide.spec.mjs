@@ -63,6 +63,8 @@ const stop = (page) =>
 /** Open the folded dock under a pointer, then press the surfaces menu's row. */
 async function pickSurfaceRow(page, which) {
     const dock = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })

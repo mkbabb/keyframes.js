@@ -6,6 +6,7 @@ import type { Ref } from "vue";
 // pane reaches transport/ for its channel types only (r4shared-structure).
 import { NO_STAGE_RESERVE } from "../../transport/transportSource";
 import type { StageReserve } from "../../transport/transportSource";
+import { reserveAt } from "../sheetDetents";
 
 /**
  * KF-M1 (value.js COHESION §0hm D-2 · D-3 · D-28) — the phone sheet's
@@ -85,23 +86,7 @@ export function useStageReserve(params: StageReserveParams) {
         // Never mid-drag: the drag's live size is not a rung.
         if (el?.hasAttribute("data-dragging")) return;
         const s = side.value;
-        // A rung of 0 is no resting sheet (an upright phone's sheet is closed
-        // at rest): the stage reserves nothing for it.
-        if (peek.value <= 0) {
-            const openSize = rung.value === "peek" ? 0 : sheetRungSize(el, s, open.value);
-            return write(
-                s === "bottom"
-                    ? { block: openSize, inline: 0, liftBlock: 0, liftInline: 0 }
-                    : { block: 0, inline: openSize, liftBlock: 0, liftInline: 0 },
-            );
-        }
-        const peekSize = sheetRungSize(el, s, peek.value);
-        const lift = rung.value === "open" ? Math.max(0, sheetRungSize(el, s, open.value) - peekSize) : 0;
-        write(
-            s === "bottom"
-                ? { block: peekSize, inline: 0, liftBlock: lift, liftInline: 0 }
-                : { block: 0, inline: peekSize, liftBlock: 0, liftInline: lift },
-        );
+        write(reserveAt(s, rung.value, peek.value, open.value, (t) => sheetRungSize(el, s, t)));
     };
 
     // Once per rung commit (and when the rung ladder itself changes).

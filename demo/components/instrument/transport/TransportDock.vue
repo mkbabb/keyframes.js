@@ -78,7 +78,7 @@
                      scale are gone. The rainbow fill is the scene's identity
                      colour (kept, §0dm); a DockControl accent tone is the glass
                      half (O-59). -->
-                <Tooltip :disabled="!dockTip">
+                <Tooltip>
                     <TooltipTrigger as-child>
                         <DockControl
                             shape="icon"
@@ -202,7 +202,7 @@
                          is what the start screen's copy asks for. -->
                     <template v-if="!startScreen && !sheetHoldsExtras">
                     <DockSeparator />
-                    <Tooltip :disabled="!dockTip">
+                    <Tooltip>
                         <TooltipTrigger as-child>
                             <DockControl shape="icon" aria-label="Reset animation" @click="() => { resetIconSpin(); emit('reset', false); }">
                                 <span ref="resetIconEl" class="inline-flex">
@@ -218,22 +218,16 @@
                          controls sheet (on a desk the pane is a rail, opened
                          from the top dock). It wears the sheet's own glyph, a
                          panel at the foot: the sliders glyph is the Controls
-                         surface's, which the top dock's surfaces seat shows.
-                         A hand or the focus reaching for it warms the pane
-                         (`warmControls`): the pane mounts, unseen, ahead of
-                         the press. -->
+                         surface's, which the top dock's surfaces seat shows. -->
                     <template v-if="phoneDock && controlsSeat">
                         <DockSeparator />
-                        <Tooltip :disabled="!dockTip">
+                        <Tooltip>
                             <TooltipTrigger as-child>
                                 <DockControl
                                     shape="icon"
                                     aria-label="Controls"
                                     :aria-expanded="storedControls.isControlsPanelOpen === true"
                                     data-controls-seat
-                                    @pointerenter="emit('warmControls')"
-                                    @pointerdown="emit('warmControls')"
-                                    @focusin="emit('warmControls')"
                                     @click="emit('toggleControls')"
                                 >
                                     <PanelBottom class="icon-lg" />
@@ -251,7 +245,6 @@
 
 <script setup lang="ts">
 import "@styles/dock-swap.css";
-import { useDockTip } from "@composables/useDockTip";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
 import {
@@ -274,7 +267,7 @@ import {
     SelectGroup,
     SelectItem,
     SelectValue,
-} from "@mkbabb/glass-ui";
+} from "@mkbabb/glass-ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 
 import { SkipBack } from "@lucide/vue";
@@ -287,9 +280,6 @@ import { useIconSpin } from "./composables/useIconSpin";
 import { PLAY_FILL } from "./playFill";
 import TransportScrub from "./TransportScrub.vue";
 import type { StoredAnimationGroupControlOptions } from "@state";
-
-/** The seats' tooltips open for a hovering pointer only, never on a tap (K-4). */
-const dockTip = useDockTip();
 
 const dockRef = useTemplateRef<InstanceType<typeof GlassDock>>("dockRef");
 
@@ -363,8 +353,6 @@ const emit = defineEmits<{
     (e: "reset", all: boolean): void;
     (e: "selectAnimation", name: string): void;
     (e: "toggleControls"): void;
-    /** A hand or the focus reaches for the Controls seat, ahead of its press. */
-    (e: "warmControls"): void;
     (e: "scrubStart"): void;
     (e: "scrubEnd"): void;
 }>();

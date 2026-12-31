@@ -39,9 +39,9 @@
              position carries from one scene into the next). The group around
              it is NOT keyed: the stage cell (and the scene host inside it)
              and the transport dock stay mounted across every swap. -->
-        <ControlsPaneWrapper
-            v-if="hasControlSurfaces"
-            ref="paneWrapper"
+        <component
+            :is="controlsPane"
+            v-if="hasControlSurfaces && controlsPane"
             :key="superKey ?? ''"
             :animation-group="animationGroup"
             :blend-available="animationGroup.singleTarget"
@@ -59,12 +59,15 @@
             @reset="reset()"
             @select-animation="onSelectAnimation"
             @stage-reserve="onStageReserve"
+            :first="!paneSeen"
+            :stage-held="stageReserve.block > 0 || stageReserve.inline > 0"
+            @vue:mounted="onPaneMounted"
             @vue:unmounted="onStageReserve(NO_STAGE_RESERVE)"
         >
             <template #tabs-content="slotProps">
                 <slot name="tabs-content" v-bind="slotProps"></slot>
             </template>
-        </ControlsPaneWrapper>
+        </component>
 
         <!-- Animation stage.
              MOBILE (H.W7.S1): the stage LEAVES the grid — `position: fixed;
@@ -115,9 +118,9 @@
              (`--dock-band-reserve` folds the measured pill) is the resolved one
              and the fallback sits in the stage slot the scene will fill. -->
         <TransportDock
-            v-if="transportNames.length > 0 || scenePending"
+            v-if="transportNames.length > 0 || channels === undefined"
             ref="transportDockRef"
-            :inert="scenePending"
+            :inert="channels === undefined"
             :stored-controls="storedControls"
             :is-playing="isPlaying"
             :animation-names="transportNames"
@@ -125,11 +128,10 @@
             @toggle-play="toggleAnimationGroup"
             @reset="(all: boolean) => all ? clear() : reset()"
             @select-animation="onSelectAnimation"
-            :controls-seat="hasControlSurfaces && !hideControls"
+            :controls-seat="(hasControlSurfaces || scenePending) && !hideControls"
             :get-scrub-t="getActiveT"
             :scrub-to="scrubActive"
             @toggle-controls="onToggleControls"
-            @warm-controls="paneWrapper?.warmPane()"
             @scrub-start="onScrubStart"
             @scrub-end="onScrubEnd"
         />
@@ -144,7 +146,8 @@ import { CHANNEL_COMMANDS_KEY, createChannelCommandSeat } from "./injectionKeys"
 
 import { clamp } from "@mkbabb/value.js/math";
 
-import ControlsPaneWrapper from "../pane/ControlsPaneWrapper.vue";
+import { controlsPane, loadControlsPane } from "../pane/controlsPane";
+import { PHONE_QUERY, SHEET_DETENTS, SHORT_PHONE_QUERY, reserveAt } from "../pane/sheetDetents";
 import TransportDock from "./TransportDock.vue";
 
 import { getStoredAnimationGroupControlOptions, markSheetPress } from "@state";
@@ -208,6 +211,8 @@ const storedControls = computed(() => getStoredAnimationGroupControlOptions(supe
 // the transport mounts inert), and the fallback fills exactly the stage slot
 // the scene then fills — no reflow, no panel appearing from nothing.
 const scenePending = computed(() => !hideControls && channels === undefined);
+// The dock is there on Home too while the scene is on its way, for the same
+// reason: Home's Play is the die's.
 
 // T.B1-β STAGE 1 — the transport axis: the facility's channels when the scene
 // exposes them (the honest set), else the group's animation keys (the legacy
@@ -327,15 +332,21 @@ onMounted(() => {
 
 const transportDockRef = useTemplateRef<InstanceType<typeof TransportDock>>("transportDockRef");
 
+/** The page's first pane has been mounted (what it finds in the store is the
+ *  address's, `first`). */
+let paneSeen = false;
+const onPaneMounted = (): void => {
+    paneSeen = true;
+};
 /** The phone's Controls seat: a press opens the sheet (an entry in history,
  *  so Back closes it) or closes it. */
-// P2f — the Controls seat's intent (a hand or the focus reaching for it)
-// mounts the scene's pane, unseen, ahead of the press (ControlsPaneWrapper
-// `warmPane`; an upright phone only).
-const paneWrapper = useTemplateRef<InstanceType<typeof ControlsPaneWrapper>>("paneWrapper");
 const onToggleControls = (): void => {
     const open = storedControls.value.isControlsPanelOpen !== true;
-    if (open) markSheetPress();
+    if (open) {
+        markSheetPress();
+        // A press before the pane is here: it opens with the pane.
+        void loadControlsPane();
+    }
     storedControls.value.isControlsPanelOpen = open;
 };
 
@@ -352,7 +363,24 @@ const onToggleControls = (): void => {
 // the fit to 1.
 const stageCellEl = useTemplateRef<HTMLElement>("stageCellEl");
 const stageGlideEl = useTemplateRef<HTMLElement>("stageGlideEl");
-const stageReserve = shallowRef<StageReserve>(NO_STAGE_RESERVE);
+/**
+ * The room the sheet takes at the page's first paint, before there is a sheet
+ * to measure: the address may open it (`?sheet=1`), and a landscape phone's
+ * stands at its peek on every scene. Kept from the start, so the scene is laid
+ * out once, where it stays; it used to be kept a few frames after the paint,
+ * and the stage jumped. The pane then measures its own sheet
+ * (`useStageReserve`), whose size is this fraction of the screen.
+ */
+const firstReserve = (): StageReserve => {
+    if (hideControls || !matchMedia(PHONE_QUERY).matches) return NO_STAGE_RESERVE;
+    const short = matchMedia(SHORT_PHONE_QUERY).matches;
+    const { peek, open } = short ? SHEET_DETENTS.short : SHEET_DETENTS.upright;
+    const rung = storedControls.value.isControlsPanelOpen ? "open" : "peek";
+    return short
+        ? reserveAt("right", rung, peek, open, (t) => t * innerWidth)
+        : reserveAt("bottom", rung, peek, open, (t) => t * innerHeight);
+};
+const stageReserve = shallowRef<StageReserve>(firstReserve());
 // LAST-TEN KF-18 — on the desktop the cell slides to its new place on a
 // transform when the pane opens or closes; on an upright phone the glide
 // carries the die when the stage is laid out for the opened sheet, and a
@@ -380,6 +408,7 @@ const onStageReserve = (r: StageReserve) => {
         stageFit.value = Math.max(0.2, Math.min(1, fb, fi));
     });
 };
+onMounted(() => onStageReserve(stageReserve.value));
 const stageReserveVars = computed(() => {
     const r = stageReserve.value;
     return {

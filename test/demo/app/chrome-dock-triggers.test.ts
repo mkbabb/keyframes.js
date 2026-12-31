@@ -9,11 +9,10 @@
  *   UIA-KF-108 a scene row is marked once (the select's dot), not dot + bold
  *
  * The real ChromeDock under a TooltipProvider (as chrome-dock-containment.test.ts);
- * stubs: jsdom's absent ResizeObserver and matchMedia only (matchMedia answers
- * as a desk's mouse: the seats' tooltips are a hovering pointer's).
+ * stubs: jsdom's absent ResizeObserver and matchMedia only.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick } from "vue";
+import { defineComponent, h } from "vue";
 import { mount } from "@vue/test-utils";
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
 import { GlassDock } from "@mkbabb/glass-ui/dock";
@@ -36,9 +35,7 @@ beforeAll(() => {
     (window as unknown as { ResizeObserver?: unknown }).ResizeObserver = NoopResizeObserver;
     if (!window.matchMedia) {
         (window as unknown as { matchMedia: unknown }).matchMedia = (query: string) => ({
-            // A desk: a hovering, fine pointer (the seats' tooltips open for
-            // one only, K-4); every other query reads false.
-            matches: query === "(hover: hover) and (pointer: fine)",
+            matches: false,
             media: query,
             onchange: null,
             addListener() {},
@@ -104,8 +101,8 @@ describe("UIA-KF-242 — opening the scene list warms every scene", () => {
         trig.focus();
         trig.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
         await vi.waitFor(() => expect(document.querySelector("[role=listbox]")).toBeTruthy());
-        await nextTick();
-        expect(new Set(warm.mock.calls.map((c) => c[0]))).toEqual(new Set(["home", ...SCENES.map((s) => s.id)]));
+        // After the list has landed, one to an idle period (home-backdrop-warm.test.ts).
+        await vi.waitFor(() => expect(new Set(warm.mock.calls.map((c) => c[0]))).toEqual(new Set(["home", ...SCENES.map((s) => s.id)])));
         w.unmount();
     });
 });
@@ -211,18 +208,16 @@ describe("the folded dock's face is a dock seat", () => {
 });
 
 describe("every icon-only seat of the dock says its name in a tooltip", () => {
-    /** Focus a seat and read the tooltip it opens (reka opens on focus). */
+    /** Rest a mouse on a seat and read the hint it opens. */
     async function tooltipOf(el: HTMLElement): Promise<string | undefined> {
-        el.focus();
-        el.dispatchEvent(new window.FocusEvent("focus"));
+        el.dispatchEvent(new window.PointerEvent("pointermove", { pointerType: "mouse", bubbles: true }));
         try {
             await vi.waitFor(() => expect(document.querySelector("[role=tooltip]")).toBeTruthy(), { timeout: 600 });
         } catch {
             return undefined;
         }
         const text = document.querySelector("[role=tooltip]")?.textContent?.trim();
-        el.blur();
-        el.dispatchEvent(new window.FocusEvent("blur"));
+        el.dispatchEvent(new window.PointerEvent("pointerleave", { pointerType: "mouse" }));
         document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await vi.waitFor(() => expect(document.querySelector("[role=tooltip]")).toBeNull());
         return text;

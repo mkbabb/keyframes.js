@@ -12,7 +12,7 @@
              beside the sans 'Home'/scene trigger, not a mono identifier. The
              identifier register stays where the menu names the account as an
              identifier (the "@mbabb · GitHub" row below). -->
-        <Tooltip :disabled="!dockTip">
+        <Tooltip>
             <TooltipTrigger as-child>
                 <DockTrigger ref="mbabbTrigger" for="dropdown" aria-label="@mbabb menu" class="dock-label">@mbabb</DockTrigger>
             </TooltipTrigger>
@@ -260,14 +260,8 @@
                      design-system avatar size is ≥40px, and no `sm` rung ships);
                      MM-16 — a fallback plate, and no referrer leak to GitHub. -->
                 <DropdownMenuItem text-value="GitHub" class="gap-2.5 px-1.5 py-1" @select="openSource">
-                    <span class="w-7 shrink-0 flex justify-center">
-                        <Avatar decorative class="w-7 h-7">
-                            <AvatarImage
-                                src="https://avatars.githubusercontent.com/u/2848617?v=4"
-                                referrer-policy="no-referrer"
-                            ></AvatarImage>
-                            <AvatarFallback>MB</AvatarFallback>
-                        </Avatar>
+                    <span class="w-7 h-7 shrink-0 flex justify-center">
+                        <OwnerAvatar />
                     </span>
                     <span class="flex-1 min-w-0 text-small text-foreground"><span class="font-mono" data-register="code">@mbabb</span> · GitHub</span>
                     <ExternalLink class="w-4 h-4 text-muted-foreground" aria-hidden="true" />
@@ -315,7 +309,6 @@
 </template>
 
 <script setup lang="ts">
-import { useDockTip } from "@composables/useDockTip";
 // ─────────────────────────────────────────────────────────────────────────────
 // MbabbMenu — the @mbabb dock dropdown (S.D1 · a23 F2 extraction from App.vue).
 //
@@ -326,14 +319,12 @@ import { useDockTip } from "@composables/useDockTip";
 // travel up to the App and back down as a prop (M-4; the mechanism is executed,
 // not asserted, in `test/demo/app/dock-context-slot-resolution.test.ts`).
 // ─────────────────────────────────────────────────────────────────────────────
-import { onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import SharePopover from "./SharePopover.vue";
 // MM-24 — one subpath discipline: the menu family from `./menu`, the
-// dialog from `./dialog`, the button from `./button`. `Avatar*` alone stays on
-// the root barrel because `./avatar` is ABSENT from the producer's exports map —
-// that gap is a producer row (BH relay), not a local choice.
-import { Avatar, AvatarFallback, AvatarImage } from "@mkbabb/glass-ui";
+// dialog from `./dialog`, the button from `./button`. The avatar has no subpath,
+// so it is a chunk of its own (OwnerAvatar.vue).
 import { Button } from "@mkbabb/glass-ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@mkbabb/glass-ui/dialog";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@mkbabb/glass-ui/menu";
@@ -342,19 +333,18 @@ import { useOptionalDockContext } from "@mkbabb/glass-ui/dock";
 import { DockTrigger } from "@mkbabb/glass-ui/dock-trigger";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 import { Box, ExternalLink, Keyboard, Moon, Share2, Trash } from "@lucide/vue";
+const OwnerAvatar = defineAsyncComponent(() => import("./OwnerAvatar.vue"));
 import { registerShortcut } from "@mkbabb/glass-ui/keyboard";
 import KeyboardShortcutsModal from "./KeyboardShortcutsModal.vue";
 import { getStoredAnimationGroupControlOptions, resetAllStores } from "@state";
 import type { CubeSkin } from "@state";
 import { CUBE_SCENE_ID } from "../../../scenes/cube/cubeKeys";
 import { useDockEdgeOffset } from "@composables/dockEdge";
+import { surfacesLeft } from "@utils/surfacesLeft";
 defineProps<{
     /** A die is on the stage (the cube, and Home's backdrop): its skins are offered. */
     skins?: boolean;
 }>();
-
-/** The seats' tooltips open for a hovering pointer only, never on a tap (K-4). */
-const dockTip = useDockTip();
 
 // This menu's own open state. It stays a `defineModel` — glass-ui 7.0.0's
 // `DropdownMenu` declares `open`/`defaultOpen` as `{ type: Boolean, default:
@@ -461,15 +451,13 @@ registerShortcut("?", () => {
 let shortcutsReturn: HTMLElement | null = null;
 // LAST-TEN KF-28 — from the menu, the dialog arrives once the menu has gone:
 // the menu's exit and the dialog's entrance overlapped (~3 frames of both
-// legible). The wait is the menu's own exit (glass's short close), read off
-// its animations, as the scene swap waits on a closing Select
+// legible). The wait is the menu's own leave, ended by glass's
+// `leave-finished`, as the scene swap waits on a closing Select
 // (useSceneTransition). `dialogPending` (declared with the open states)
 // holds the dock open and keeps the menu's focus return declined across it.
 async function afterMenuExit(): Promise<void> {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const menu = document.querySelector<HTMLElement>('[role="menu"][data-state="closed"]');
-    const exits = menu?.getAnimations({ subtree: true }) ?? [];
-    await Promise.all(exits.map((a) => a.finished.catch(() => undefined)));
+    await surfacesLeft('[role="menu"]');
 }
 async function openShortcuts(returnTo: HTMLElement | null, fromMenu = false): Promise<void> {
     shortcutsReturn = returnTo;

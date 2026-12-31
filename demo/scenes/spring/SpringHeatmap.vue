@@ -28,7 +28,10 @@
                     class="button-text-flush"
                     data-figure-title
                 >
-                    <ChevronRight class="disclosure-chevron size-4" aria-hidden="true" />
+                    <span class="disclosure-chevron" aria-hidden="true">
+                        <ChevronRight class="size-4" data-face="rest" />
+                        <ChevronDown class="size-4" data-face="turned" />
+                    </span>
                     <span class="text-[length:var(--control-label)] leading-(--type-leading-small) text-foreground">Peak overshoot</span>
                 </Button>
             </CollapsibleTrigger>
@@ -68,7 +71,7 @@
                      region inside announces the writes this chart makes. -->
                 <div
                     ref="fieldEl"
-                    class="spring-heatmap kf-focus-ring relative select-none cursor-crosshair rounded-md"
+                    class="spring-heatmap focus-ring relative select-none cursor-crosshair rounded-md"
                     role="slider"
                     :aria-label="FIELD_LABEL"
                     aria-orientation="horizontal"
@@ -319,7 +322,7 @@ const FIELD_LABEL =
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { ChevronRight } from "@lucide/vue";
+import { ChevronDown, ChevronRight } from "@lucide/vue";
 import { Button } from "@mkbabb/glass-ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@mkbabb/glass-ui/collapsible";
 import { NumericAnimation } from "@mkbabb/keyframes.js";
@@ -797,13 +800,11 @@ function onKeydown(e: KeyboardEvent): void {
 /* Pointer-granted focus is disclosed with the same ring the keyboard gets:
    this slider takes the arrow keys while focused, and must say so. */
 .spring-heatmap:focus:not(:focus-visible) {
-    box-shadow: var(--focus-ring-shadow);
-    outline: none;
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
 }
 @media (forced-colors: active) {
     .spring-heatmap:focus:not(:focus-visible) {
-        outline: 2px solid Highlight;
-        outline-offset: 2px;
+        outline-color: Highlight;
     }
 }
 

@@ -93,23 +93,23 @@ html[data-dock-shrinks~="transport-dock"]::view-transition-new(transport-dock) {
 
 ::view-transition-old(.kf-dock-seat):only-child {
     animation-name: gl-vt-route-out;
-    animation-duration: calc(var(--vt-duration) * 0.4);
+    animation-duration: calc(var(--kf-swap-clock) * 0.4);
     animation-timing-function: var(--ease-out);
 }
 
 ::view-transition-new(.kf-dock-seat):only-child {
     animation-name: gl-vt-route-in;
-    animation-delay: calc(var(--vt-duration) * 0.4);
-    animation-duration: calc(var(--vt-duration) * 0.6);
+    animation-delay: calc(var(--kf-swap-clock) * 0.4);
+    animation-duration: calc(var(--kf-swap-clock) * 0.6);
     animation-timing-function: var(--ease-out);
 }
 
 ::view-transition-old(.kf-dock-trade) {
-    animation: gl-vt-route-out calc(var(--vt-duration) * 0.4) var(--ease-out) both;
+    animation: gl-vt-route-out calc(var(--kf-swap-clock) * 0.4) var(--ease-out) both;
 }
 
 ::view-transition-new(.kf-dock-trade) {
-    animation: gl-vt-route-in calc(var(--vt-duration) * 0.75) var(--ease-out) calc(var(--vt-duration) * 0.25) both;
+    animation: gl-vt-route-in calc(var(--kf-swap-clock) * 0.75) var(--ease-out) calc(var(--kf-swap-clock) * 0.25) both;
 }
 
 html[data-dock-live~="chrome-dock"]::view-transition-old(chrome-dock),
@@ -132,12 +132,12 @@ html[data-dock-live~="transport-dock"]::view-transition-new(transport-dock) {
    place between two frames. */
 html[data-dock-folds~="chrome-dock"]::view-transition-old(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-old(transport-dock) {
-    animation: kf-dock-fold-out var(--vt-duration) linear both;
+    animation: kf-dock-fold-out var(--kf-swap-clock) linear both;
 }
 
 html[data-dock-folds~="chrome-dock"]::view-transition-new(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-new(transport-dock) {
-    animation: kf-dock-fold-in var(--vt-duration) linear both;
+    animation: kf-dock-fold-in var(--kf-swap-clock) linear both;
 }
 
 @keyframes kf-dock-fold-out {
@@ -242,14 +242,14 @@ html[data-dock-glides~="transport-dock"]::view-transition-new(transport-dock) {
 html[data-dock-folds~="chrome-dock"]::view-transition-old(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-old(transport-dock) {
     animation:
-        kf-dock-fold-out var(--vt-duration) linear both,
+        kf-dock-fold-out var(--kf-swap-clock) linear both,
         kf-dock-glide-image var(--vt-duration) var(--vt-ease) both;
 }
 
 html[data-dock-folds~="chrome-dock"]::view-transition-new(chrome-dock),
 html[data-dock-folds~="transport-dock"]::view-transition-new(transport-dock) {
     animation:
-        kf-dock-fold-in var(--vt-duration) linear both,
+        kf-dock-fold-in var(--kf-swap-clock) linear both,
         kf-dock-glide-image var(--vt-duration) var(--vt-ease) both;
 }
 

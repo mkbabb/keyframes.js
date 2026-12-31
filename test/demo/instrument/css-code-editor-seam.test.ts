@@ -127,7 +127,6 @@ const slotStub = (tag: string, name: string) =>
         },
     });
 vi.mock("@mkbabb/glass-ui", () => ({
-    Skeleton: slotStub("div", "Skeleton"),
     Button: defineComponent({
         name: "ButtonStub",
         setup(_props, { slots, attrs }) {
@@ -195,6 +194,9 @@ vi.mock("@components/instrument/keyframes/composables/useKeyframeBrushApply", ()
 const monaco = await import("monaco-editor/esm/vs/editor/editor.api.js");
 const CSSCodeEditor = (
     await import("@components/instrument/keyframes/CSSCodeEditor.vue")
+).default;
+const PlainCode = (
+    await import("@components/instrument/keyframes/PlainCode.vue")
 ).default;
 const { CODE_INK, tokenizeCSS } = await import(
     "@components/instrument/keyframes/utils/codeTokens"
@@ -410,30 +412,71 @@ describe("G-KFW12-4 — the Monaco seam", () => {
     // X.KF.W13X.r4init — KFA-81 stall limb (ESC-r4shell-1, COHESION §0fa item 3).
     // Booted inline from `onMounted`, Monaco's evaluation and `editor.create`
     // landed in the frame that mounts the pane (a 525 ms LoAF on a cold cube
-    // entry, `evidence/W13X/r4shell/swapprof-gh-coldcube.txt`). The boot now
-    // waits for the first idle period after the pane's paint; the well holds
-    // its Skeleton (`aria-busy`) until then. The idle queue is driven by hand.
-    it("(5) KFA-81: the editor boots in the first idle period after the pane paints, the well busy under its Skeleton until then", async () => {
+    // entry, `evidence/W13X/r4shell/swapprof-gh-coldcube.txt`). The boot waits
+    // for the pane to have arrived and then for an idle period; until the
+    // editor stands the well shows the buffer's text plainly (it showed glass's
+    // skeleton). The idle queue is driven by hand.
+    it("(5) KFA-81: the text is there from the first frame, busy, and the editor boots at idle once the surface has arrived", async () => {
         const idle: Array<() => void> = [];
         const w = window as unknown as { requestIdleCallback?: (cb: () => void) => number };
         w.requestIdleCallback = (cb) => idle.push(cb);
+        // The surface's entrance, held open by hand.
+        let arrive = (): void => {};
+        const arrived = new Promise<void>((resolve) => (arrive = resolve));
+        const surface = document.createElement("div");
+        surface.setAttribute("data-surface-panel", "");
+        surface.getAnimations = () =>
+            [{ effect: { getComputedTiming: () => ({ endTime: 200 }) }, finished: arrived }] as unknown as Animation[];
+        document.body.append(surface);
         try {
             mounted = mount(CSSCodeEditor, {
                 props: { modelValue: "a { color: red }" },
-                attachTo: document.body,
+                attachTo: surface,
             });
-            // Longer than a boot takes when it is not held (the cases above).
-            await sleep(600);
-            expect(mounted.element.querySelector(".monaco-editor")).toBeNull();
+            const plain = () => mounted!.element.querySelector("pre");
+            expect(plain()?.textContent).toBe("1a { color: red }");
             expect(mounted.element.querySelector("[aria-busy='true']")).not.toBeNull();
-            expect(mounted.element.querySelector("[data-stub='Skeleton']")).not.toBeNull();
-            expect(idle.length).toBe(1);
-            idle.splice(0).forEach((run) => run());
-            await booted(mounted);
+            const create = vi.spyOn(monaco.editor, "create");
+            try {
+                // Longer than a boot takes when it is not held (the cases above).
+                await sleep(600);
+                idle.splice(0).forEach((run) => run());
+                await sleep(100);
+                expect(create).not.toHaveBeenCalled();
+                arrive();
+                await sleep(50);
+                expect(create).not.toHaveBeenCalled();
+                expect(idle.length).toBe(1);
+                idle.splice(0).forEach((run) => run());
+                await booted(mounted);
+                expect(create).toHaveBeenCalledTimes(1);
+            } finally {
+                create.mockRestore();
+            }
             expect(mounted.element.querySelector("[aria-busy='true']")).toBeNull();
+            await vi.waitFor(() => expect(plain()).toBeNull());
         } finally {
             delete w.requestIdleCallback;
+            mounted?.unmount();
+            mounted = undefined;
+            surface.remove();
         }
+    });
+
+    it("(5b) the plain text sets the buffer's lines in the editor's inks, and breaks them at their spaces alone", () => {
+        const text = "@keyframes x {\n  50% {\n    transform: rotateX(1turn) scale(2);\n  }\n}\n";
+        const plain = mount(PlainCode, {
+            props: { text, font: { fontFamily: "monospace", fontSize: 14, lineHeight: 21 }, lineNumbers: true, padding: 16 },
+        });
+        const lines = plain.findAll("code").map((c) => c.element.textContent);
+        expect(lines.join("\n")).toBe(text);
+        expect(plain.findAll('[aria-hidden="true"]').map((n) => n.text())).toEqual(["1", "2", "3", "4", "5", "6"]);
+        // A wrapped line hangs one indent (two spaces here) under its own.
+        expect(plain.findAll("code").map((c) => (c.element as HTMLElement).style.getPropertyValue("--hang"))).toEqual(["2ch", "4ch", "6ch", "4ch", "2ch", "2ch"]);
+        // `rotateX(1turn)` is one word: no line breaks inside it.
+        const words = plain.findAll("code")[2]!.findAll(":scope > span").map((w) => w.text());
+        expect(words).toEqual(["transform:", "rotateX(1turn)", "scale(2);"]);
+        plain.unmount();
     });
 
     it("(6) KFA-81: the outgoing editor's teardown also waits for the paint (a swap unmounts one pane and mounts the next in one frame)", async () => {
@@ -475,13 +518,8 @@ describe("G-KFW12-4 — the Monaco seam", () => {
             expect(geometryReads).toBe(0);
             expect(mounted.element.querySelector(".monaco-editor")).toBeNull();
             expect(mounted.element.querySelector("[aria-busy='true']")).not.toBeNull();
-            // X-DS r7 pass 11 (KF-C11-01): the hidden well mounts no Skeleton,
-            // so glass's infinite breathe never runs in a pane never opened.
-            expect(mounted.element.querySelector("[data-stub='Skeleton']")).toBeNull();
             // The pane is shown: the well is laid out and its observer reports the box.
             resizeAll({ width: 480, height: 300 });
-            await nextTick();
-            expect(mounted.element.querySelector("[data-stub='Skeleton']")).not.toBeNull();
             await booted(mounted);
         } finally {
             boxes.held = false;

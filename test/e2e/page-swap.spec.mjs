@@ -26,6 +26,11 @@
  *        pane without its controls (its frame came in with the page and stood
  *        empty until the controls mounted after the swap), and it fades in
  *        over three frames or more.
+ *   P-5. 1440 and 390, a pick from the Scene list: the page change is asked for
+ *        while the list is still leaving (it used to wait for the list's whole
+ *        exit, a fifth of a second at a desk and half a second on a phone),
+ *        and the list goes on fading over the arriving page, never cut off in
+ *        the swap's first frame and never drawn twice.
  *
  * Local: serves dist/gh-pages (build it first: npm run gh-pages).
  * KF_GESTURE_BASE=https://keyframes.babb.dev runs it against a deploy.
@@ -109,6 +114,8 @@ const FRAMES = () => {
                 startOld: vt ? image(root, "old", "kf-page-start") : null,
                 dieOld: vt ? image(root, "old", "kf-subject") : null,
                 dieNew: vt ? image(root, "new", "kf-subject") : null,
+                listOld: vt ? image(root, "old", "kf-page-list") : null,
+                listNew: vt ? image(root, "new", "kf-page-list") : null,
                 sheetOld: vt ? image(root, "old", "kf-page-sheet") : null,
                 // The sheet's frost: its strength wherever it is drawn (on the
                 // group, at full; on the old image, at that image's strength).
@@ -132,6 +139,8 @@ const FRAMES = () => {
 /** Open the main dock as a hand does at a desk: the pointer on it. */
 async function openDock(page) {
     const box = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })
@@ -242,3 +251,45 @@ test("P-4. 1440: Home to the cube: the pane arrives whole, its controls in it, b
     const steps = live.slice(1).map((r, i) => Math.abs(r.pane - live[i].pane));
     expect(Math.max(...steps), `its largest step: ${trace}`).toBeLessThanOrEqual(0.4);
 });
+
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+
+for (const [where, cell] of [["1440", DESK], ["390", PHONE]]) {
+    test(`P-5. ${where}: a pick from the Scene list: the swap does not wait for the list, and the list fades within it`, async () => {
+        const context = await gpu.newContext(cell);
+        try {
+            await context.addInitScript(FRAMES);
+            await context.addInitScript(() => {
+                const start = Document.prototype.startViewTransition;
+                Document.prototype.startViewTransition = function (arg) {
+                    const list = document.querySelector('[role="listbox"]');
+                    window.__asked = list ? list.dataset.state : "gone";
+                    return start.call(this, arg);
+                };
+            });
+            const page = await context.newPage();
+            await page.goto(at("/easing"));
+            await page.waitForSelector("[data-dock-theme]", { state: "attached", timeout: 20_000 });
+            await page.waitForTimeout(2500);
+            const press = (target) => (cell.hasTouch ? target.tap() : target.click());
+            if (cell.hasTouch) {
+                await page.locator(".glass-dock").first().tap();
+                await page.waitForTimeout(700);
+            } else await openDock(page);
+            await press(page.locator('button[role="combobox"][aria-label="Scene"]').first());
+            const row = page.locator('[role="listbox"] [role="option"]').filter({ hasText: "Spring" });
+            await row.waitFor();
+            await page.waitForTimeout(700);
+            await page.evaluate(() => window.__record());
+            await press(row);
+            await page.waitForFunction(() => location.hash.startsWith("#/spring"), null, { timeout: 20_000 });
+            await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"), null, { timeout: 20_000 });
+            const rows = (await page.evaluate(() => window.__stop())).filter((r) => r.drawn);
+            expect(await page.evaluate(() => window.__asked), "the list as the change is asked for").toBe("closed");
+            leaves(rows, "listOld");
+            expect(rows.filter((r) => (r.listNew ?? 0) > 0.02).length, "frames with the live list drawn as well").toBe(0);
+        } finally {
+            await context.close();
+        }
+    });
+}

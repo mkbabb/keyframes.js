@@ -2,6 +2,9 @@ import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
 import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
+import { nextPaint } from "@utils/nextPaint";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { HOME_SCENE_ID } from "@state";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -30,10 +33,10 @@ import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/
  * KFA-25 / KFA-76 / KFA-26 / KFA-201 (X.KF.W13X.scene) — the swap is ONE
  * cross-dissolve from the source scene to the destination scene, whole:
  *   1. BEFORE the transition starts, the destination chunk is resolved
- *      (`loadScene`; every chunk is also warmed at idle after first paint) and
- *      any overlay mid-exit (the Scene Select the pick just closed) finishes
- *      its own exit fade (LAST-TEN KF-16) — so the old-state capture carries
- *      no popover, and no ghost rows linger over the new scene.
+ *      (`loadScene`; every chunk is also fetched at idle after first paint) and
+ *      the press's own frame is painted. An overlay the pick just closed (the
+ *      Scene list) is not waited for: it leaves inside the transition, as a
+ *      group of its own (page-swap.css).
  *   2. The update callback mutates the scene id and then AWAITS the scene's
  *      commit point (`whenSceneReady`: the new scene bound, the chrome flipped
  *      with it) — so the new-state capture is the resolved scene, never the
@@ -55,12 +58,11 @@ import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/
  * FORTY-SIXTH A (the motion law: reduced motion is a fade, never a cut) —
  * under `prefers-reduced-motion: reduce` the swap is still a View Transition,
  * typed only `kf-page` (not lateral) and with nothing named but the page (App.vue unnames every element
- * for it): the new page fades in over the old, opacity only, over
- * REDUCED_FADE_MS (`fadeInPage`). kf's dispatch used to snap there
- * (`respectReducedMotion`, its default), so the docks, the transport and the
- * die changed between two frames. The fade is an animation of the new page's
- * image (WAAPI): glass's reduced-motion sheet sets every View-Transition
- * pseudo-element's CSS animation to `none`.
+ * for it): the two pages cross-fade in place, opacity only. The fade is
+ * glass's (view-transition.css: every transition's two pictures cross over
+ * 150 ms under reduced motion, added, so what both pages share holds still).
+ * kf's dispatch used to snap there (`respectReducedMotion`, its default), so
+ * the docks, the transport and the die changed between two frames.
  *
  * a11y MANDATORY: View Transitions morph layout but do not manage focus. On
  * `finished` we route focus to the new scene's host container (`tabindex="-1"`),
@@ -112,7 +114,7 @@ export function useSceneTransition(opts: {
         // cross-fade starts only once the incoming scene can present whole.
         await Promise.allSettled([
             loadScene(id).then(() => prepareScene(id)),
-            settleClosingOverlays(),
+            pressPainted(),
         ]);
         if (gen !== generation) return;
         performance.measure("scene-swap:prepare", { start });
@@ -134,7 +136,6 @@ export function useSceneTransition(opts: {
             performance.measure("scene-swap:commit", { start: commit });
         }, { types: reduced ? [PAGE_TRANSITION] : ["lateral", PAGE_TRANSITION], respectReducedMotion: false });
         lastSwapBackend.value = backend;
-        if (reduced && backend === "view-transition") void ready.then(fadeInPage);
         // Each gliding dock's window stays where the swap laid it, though
         // glass's fold narrows the box beneath it mid-swap (@app/dock/dockSwap).
         if (!reduced && backend === "view-transition") {
@@ -150,6 +151,8 @@ export function useSceneTransition(opts: {
             performance.measure("scene-swap:total", { start });
             sceneHost.value?.focus();
             if (gen === generation) land?.();
+            // The controls pane where the change did not wait for it (`prepareScene`).
+            if (id !== HOME_SCENE_ID) void nextPaint().then(loadControlsPane).catch(() => {});
         });
     }
 
@@ -165,30 +168,8 @@ export function useSceneTransition(opts: {
  */
 export const PAGE_TRANSITION = "kf-page";
 
-/** The reduced-motion swap's one fade: within the canon's band for a surface
- *  that appears (100 to 200 ms), on glass's entrance curve. */
-const REDUCED_FADE_MS = 160;
-
 function prefersReducedMotion(): boolean {
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-/** Under reduced motion: the new page's image fades in over the old one,
- *  which stands at full strength beneath it, so what both pages share holds
- *  still and only what changes crosses. */
-function fadeInPage(): void {
-    const root = document.documentElement;
-    const ease = getComputedStyle(root).getPropertyValue("--ease-out").trim() || "ease-out";
-    try {
-        root.animate([{ opacity: 0 }, { opacity: 1 }], {
-            pseudoElement: "::view-transition-new(root)",
-            duration: REDUCED_FADE_MS,
-            easing: ease,
-            fill: "both",
-        });
-    } catch {
-        // An engine without pseudo-element animations: the swap ends at once.
-    }
 }
 
 /** The sign of the move along the dock's scene order (Home first, at 0). */
@@ -198,48 +179,14 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
 }
 
 /**
- * KFA-26 / KFA-201 — no overlay that is mid-exit rides into the old-state
- * capture. A pick closes its Select in the same event that asks for the
- * switch; one frame later the closing content carries reka's
- * `data-state="closed"` and starts its exit animation.
+ * One frame: the press is answered (the list closes and begins to fade, the
+ * seat shows its press) before the page holds still for the new scene.
  *
- * LAST-TEN KF-16 — that exit now PLAYS OUT, and the swap waits for it. It
- * used to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
- * KF-P4), which removed the list at full opacity in the frame the swap began:
- * the one pick on the site whose list did not fade. The exit is glass's short
- * close (its `--duration-control`-class reveal-out), and the destination
- * chunk resolves beside it (`Promise.allSettled` in `runSceneSwitch`), so the
- * wait is the list's own fade and no more. An infinite animation is not an
- * exit and is left alone; a paused one cannot hold the swap (it is finished).
- *
- * FORTY-SIXTH A ("the press waits") — only a closing overlay's exit holds the
- * swap: a list, a menu or a dialog (`OVERLAY`). The test was any animation
- * under `[data-state="closed"]`, and every dock seat is a tooltip's trigger,
- * which reka marks `data-state="closed"` while its tooltip is shut, so the
- * pressed seat's own press and hover transitions held every press 150 to
- * 340 ms before the swap began (served, 1440 and 390, 1x). A tooltip closing
- * on the press is not waited for either: the lateral swap does not draw the
- * old page, so its fade runs on in the live page.
+ * A closing list's fade used to hold the whole swap, because the lateral route
+ * does not draw the old page and the list was cut off in the swap's first
+ * frame. It now carries its own name while a swap runs (page-swap.css), so its
+ * fade goes on over the arriving scene and the swap waits for nothing.
  */
-const OVERLAY = '[role="listbox"], [role="menu"], [role="dialog"]';
-
-async function settleClosingOverlays(): Promise<void> {
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const exits: Promise<unknown>[] = [];
-    // Each overlay's own elements are asked, never the document: WebKit can
-    // crash the page while it sorts a whole document's animations
-    // (`document.getAnimations()`, WebKit 26.5, a scene picked from the Cube).
-    for (const overlay of document.querySelectorAll(OVERLAY)) {
-        if (overlay.getAttribute("data-state") !== "closed") continue;
-        for (const el of [overlay, ...overlay.querySelectorAll("*")]) {
-            if (el.closest('[data-state="closed"]') !== overlay) continue;
-            for (const a of el.getAnimations?.() ?? []) {
-                if (a.effect?.getComputedTiming().endTime === Infinity) continue;
-                if (a.playState === "paused") a.finish();
-                else exits.push(a.finished.catch(() => undefined));
-            }
-        }
-    }
-    await Promise.all(exits);
-    await nextTick();
+function pressPainted(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }

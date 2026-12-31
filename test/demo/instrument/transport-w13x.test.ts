@@ -412,11 +412,12 @@ describe("X.KF.W13X.transport — the ball-preview eye", () => {
         )!;
         expect(eye.getAttribute("aria-label")).toBe("Ball preview");
         expect(eye.getAttribute("aria-pressed")).toBe("false");
-        eye.dispatchEvent(new FocusEvent("focus"));
-        eye.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-        await nextTick();
-        await nextTick();
-        const tips = [...document.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent?.trim());
-        expect(tips).toContain("Show ball preview");
+        // A mouse resting on it (glass's hint opens for a hover or a keyboard's
+        // focus, never for a script's).
+        eye.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", bubbles: true }));
+        await vi.waitFor(() => {
+            const tips = [...document.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent?.trim());
+            expect(tips).toContain("Show ball preview");
+        });
     });
 });

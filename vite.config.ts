@@ -11,8 +11,11 @@ import {
     criticalCSSPlugin,
     deferLazyCSSPlugin,
     engineDtsRollupPlugin,
+    firstLoadPlugin,
     notFoundPagePlugin,
     sceneChunkMapPlugin,
+    sliderFollowPlugin,
+    textInPlacePlugin,
 } from "./scripts/build/vite";
 
 import tailwindcss from "@tailwindcss/postcss";
@@ -350,9 +353,18 @@ export default defineConfig((mode) => {
             plugins: [
                 ...defaultPlugins,
                 deferLazyCSSPlugin(["vendor-monaco"]),
+                sliderFollowPlugin(),
+                textInPlacePlugin(),
                 criticalCSSPlugin(),
                 notFoundPagePlugin(),
-                sceneChunkMapPlugin(lazyChunks),
+                sceneChunkMapPlugin(lazyChunks, { "keyframes-editor": ["vendor-monaco", "vendor-prettier"] }),
+                firstLoadPlugin({
+                    fonts: ["plus-jakarta-sans-latin", "fira-code-latin"],
+                    engine: "public",
+                    pane: "ControlsPaneWrapper",
+                    // The desk's rail and a landscape phone's side sheet.
+                    paneAtRest: "(min-width: 1024px), (max-height: 500px)",
+                }),
                 // KF_ANALYZE=1: dump each chunk's import edges + the modules
                 // that landed in it, to dist/gh-pages/_chunks.json — the
                 // instrument for hunting eager-leak regressions (inv γ).
@@ -379,7 +391,7 @@ export default defineConfig((mode) => {
                 minify: true,
                 sourcemap: false,
             },
-            plugins: [...defaultPlugins],
+            plugins: [...defaultPlugins, textInPlacePlugin()],
         };
     } else {
         // Dev mode: serve the demo app with HMR.

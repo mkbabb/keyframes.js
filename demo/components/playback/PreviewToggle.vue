@@ -10,8 +10,10 @@
          longer leaves a ~70px empty slab at the bottom of the transport card.
          The hide and the show are a cross-fade + scale + the row's collapse
          on the keyframes engine's own spring (`springTimingFunction(...).css`,
-         the same `linear()` the engine hands WAAPI). Reduced motion toggles
-         instantly. -->
+         the same `linear()` the engine hands WAAPI). Reduced motion keeps the
+         fade and drops the travel: the body fades where it rests, at its size,
+         and the row takes its new height with no travel (shown: at once;
+         hidden: once the body has faded). -->
     <div
         class="preview-toggle"
         :data-state="state ?? 'shown'"
@@ -72,11 +74,26 @@ const { state } = defineProps<{
     transition-delay: 0s, 0s, var(--preview-toggle-ms);
 }
 
+/* Reduced motion: a fade, never travel and never a cut (it was a cut while
+   glass's reduced-motion rule stilled these transitions). The row opens at
+   once and the body fades in; the body fades out, then the row shuts. */
 @media (prefers-reduced-motion: reduce) {
-    .preview-toggle,
-    .preview-toggle__body,
-    .preview-toggle[data-state="hidden"] .preview-toggle__body {
+    .preview-toggle {
         transition: none;
+    }
+    .preview-toggle[data-state="hidden"] {
+        transition: grid-template-rows 0s linear var(--duration-fast);
+    }
+    .preview-toggle__body {
+        transition:
+            opacity var(--duration-fast) var(--ease-standard),
+            visibility 0s linear 0s;
+    }
+    .preview-toggle[data-state="hidden"] .preview-toggle__body {
+        transform: none;
+        transition:
+            opacity var(--duration-fast) var(--ease-standard),
+            visibility 0s linear var(--duration-fast);
     }
 }
 </style>

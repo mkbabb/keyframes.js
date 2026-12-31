@@ -418,6 +418,10 @@ const onEasingPick = (name: string): void => {
     /* LAST-TEN KF-17 / KF-26 — a disclosure, on glass's disclosure spring
        (`--spring-present`), not 300 ms on the standard bezier. */
     --drill-clock: var(--spring-present-duration);
+    /* The content's fades run on a clock of their own: under reduced motion the
+       spring's clock is 0 and the rows take their height at once, and the
+       fades still run. */
+    --drill-fade-clock: calc(var(--duration-fast) * var(--motion-tempo));
     transition: grid-template-rows var(--drill-clock) var(--spring-present);
 }
 .panel-row--active {
@@ -476,22 +480,22 @@ const onEasingPick = (name: string): void => {
 .panel-row--inactive > .panel-content {
     opacity: 0;
     pointer-events: none;
-    transition: opacity calc(var(--drill-clock) * 0.4) var(--ease-out);
+    transition: opacity calc(var(--drill-fade-clock) * 0.4) var(--ease-out);
 }
 .panel-row--active > .panel-content {
     opacity: 1;
     pointer-events: auto;
-    transition: opacity calc(var(--drill-clock) * 0.6) var(--ease-out)
-        calc(var(--drill-clock) * 0.4);
+    transition: opacity calc(var(--drill-fade-clock) * 0.6) var(--ease-out)
+        calc(var(--drill-fade-clock) * 0.4);
 }
 .panel-row--sub.panel-row--inactive > .panel-content {
     transition:
-        opacity calc(var(--drill-clock) * 0.4) var(--ease-out),
+        opacity calc(var(--drill-fade-clock) * 0.4) var(--ease-out),
         padding-block var(--drill-clock) var(--spring-present);
 }
 .panel-row--sub.panel-row--active > .panel-content {
     transition:
-        opacity calc(var(--drill-clock) * 0.6) var(--ease-out) calc(var(--drill-clock) * 0.4),
+        opacity calc(var(--drill-fade-clock) * 0.6) var(--ease-out) calc(var(--drill-fade-clock) * 0.4),
         padding-block var(--drill-clock) var(--spring-present);
 }
 /* UIA-KF-036 · A2-KE-X-6 — the editor's BODY is the scroller, capped so the

@@ -32,7 +32,7 @@
             <LabeledField label="time" :control-labelable="false">
                 <Tooltip>
                     <TooltipTrigger as-child>
-                        <div class="scrub-rail" @pointerdown.capture="onScrubPointerDown">
+                        <div ref="rail" class="scrub-rail" @pointerdown.capture="onScrubPointerDown">
                             <!-- D-1 / C-3 / C-4 — cured ON the Slider (PR-CAUTION): the
                                  accessible name rides the producer's aria-label forward
                                  to the thumb; the arrow step is duration-relative (1 %
@@ -55,15 +55,12 @@
                                  the rail ran 8 px inside the label/field column KF-C6-01
                                  aligned; it now spans the column edge to edge. -->
                             <!-- R-close-1 — the model is the rAF-polled read-back
-                                 alone. glass 11.1.0's Slider holds the value under
+                                 alone. Glass's Slider holds the value under
                                  the hand from press to release and follows the model
                                  again from where the hand left it, so the rail no
                                  longer seats itself from the gesture. -->
-                            <!-- The scrub takes glass's larger touch band
-                                 (`.scrub-rail`, playback-idiom.css; coarse
-                                 pointers only; the look is unchanged). -->
                             <Slider
-                                class="py-2 scrub-rail"
+                                class="py-2"
                                 variant="scrubber"
                                 aria-label="Scrub animation timeline"
                                 :value-text="() => timeReadout"
@@ -71,7 +68,7 @@
                                 :max="effectiveDuration"
                                 :step="scrubStep"
                                 :aria-describedby="scrubHintId"
-                                :model-value="[currentT]"
+                                :model-value="[head]"
                                 @update:model-value="onSliderInput"
                                 @value-commit="onSliderCommit"
                             />
@@ -127,16 +124,22 @@
                                  its verb in the pane's own vocabulary: the
                                  direction table's "reverse" glyph (the two-way
                                  arrow there means "alternate"), flipped under
-                                 Reverse, at the eye disc's glyph rung (half the disc). -->
-                            <component
-                                :is="OPTION_GLYPHS.reverse"
-                                :data-glyph-motion="OPTION_GLYPH_MOTION.reverse"
-                                :class="[
-                                    'playback-glyph transition-transform duration-fast',
-                                    userReversed ? 'scale-x-[-1]' : '',
-                                ]"
-                                aria-hidden="true"
-                            />
+                                 Reverse, at the eye disc's glyph rung (half the disc).
+                                 Its mirror stands under it for reduced motion,
+                                 where the two swap by a fade, one at a time
+                                 (`.reverse-glyphs`). -->
+                            <span class="reverse-glyphs" aria-hidden="true">
+                                <component
+                                    :is="OPTION_GLYPHS.reverse"
+                                    :data-glyph-motion="OPTION_GLYPH_MOTION.reverse"
+                                    data-glyph="flip"
+                                    :class="[
+                                        'playback-glyph transition-transform duration-fast',
+                                        userReversed ? 'scale-x-[-1]' : '',
+                                    ]"
+                                />
+                                <component :is="OPTION_GLYPHS.reverse" data-glyph="mirrored" class="playback-glyph" />
+                            </span>
                             <span class="sr-only">Reverse</span>
                         </Button>
                     </TooltipTrigger>
@@ -180,7 +183,7 @@ import { formatMs } from "@utils/formatNumber";
 // preview eye's glyph cross-fade (`.preview-eye__*`) rides the same partial,
 // and the two discs' seat (`--ball-size`) is AnimationVisualizer's (OD19-K4).
 
-import { computed, onBeforeUnmount, useId } from "vue";
+import { computed, onBeforeUnmount, useId, useTemplateRef } from "vue";
 import type { KeyframesAnimation } from "@mkbabb/keyframes.js";
 
 // C-11 (NOT landed — recorded): `Button`/`Slider` stay on the root barrel beside
@@ -192,6 +195,7 @@ import type { KeyframesAnimation } from "@mkbabb/keyframes.js";
 import { Button, Slider } from "@mkbabb/glass-ui";
 import { useMediaQuery } from "@vueuse/core";
 import { useDragScrub } from "@composables/useDragScrub";
+import { usePlayhead } from "@composables/usePlayhead";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
 import { LabeledField } from "@mkbabb/glass-ui/labeled-field";
 import { Eye, EyeOff } from "@lucide/vue";
@@ -335,6 +339,14 @@ onBeforeUnmount(() => {
     endScrub();
 });
 
+/** What the rail is given of the playhead. */
+const head = usePlayhead(useTemplateRef<HTMLElement>("rail"), {
+    value: () => currentT,
+    max: () => effectiveDuration.value,
+    playing: () => isAnimPlaying,
+    held: () => isDragging.value,
+});
+
 /** X-DS pass 10 (KF-C10-02) — the time row's readout: elapsed over the rail's
  *  ONE duration read, in ms; a normalized source (no declared scale) reads as
  *  a percentage, since its rail is [0, 1] and not milliseconds. */
@@ -343,8 +355,8 @@ onBeforeUnmount(() => {
  *  a layout per frame and restated the rail (C-78: no value label). */
 const timeReadout = computed(() => {
     return railInMs.value
-        ? `${formatMs(currentT)} of ${formatMs(effectiveDuration.value)}`
-        : `${Math.round(currentT * 100)} %`;
+        ? `${formatMs(head.value)} of ${formatMs(effectiveDuration.value)}`
+        : `${Math.round(head.value * 100)} %`;
 });
 
 /** X-DS r5 pass 5 (KF-C5-03) — THE BALL TRACK YIELDS TO THE SCROLLER ON A

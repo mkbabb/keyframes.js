@@ -45,6 +45,19 @@ export const isSpaceActivationTarget = (target: EventTarget | null): boolean =>
     target instanceof Element && target.closest(SPACE_ACTIVATION_TARGETS) !== null;
 
 /**
+ * Whether an open dialog or sheet is about to close on this Escape. glass's
+ * lists, menus and popovers take the key that closes them and the registry
+ * skips a taken key; its Dialog and Sheet let the key run on, so closing one
+ * also stopped what was playing. The registry hears the key first, while the
+ * dialog still reads open. A landscape phone's controls rail at its rest
+ * (`data-rung="peek"`) has nothing to close, and the key is the page's.
+ */
+const dialogTakesEscape = (): boolean =>
+    document.querySelector(
+        ':is([role="dialog"], [role="alertdialog"])[data-state="open"]:not([data-rung="peek"])',
+    ) !== null;
+
+/**
  * The playback / navigation / action KEYBOARD SHORTCUTS for the controls group,
  * lifted out of AnimationControlsGroup.vue as a colocated composable (the K.WZ
  * proof:demo-no-oversize seam; zero behavior change).
@@ -91,7 +104,9 @@ export function useControlsKeyboardShortcuts(
         e.preventDefault();
         toggleAnimationGroup();
     }, { label: "Play / Pause", group: "Playback" });
-    registerShortcut("Escape", () => reset(), { label: "Stop animation", group: "Playback" });
+    registerShortcut("Escape", () => {
+        if (!dialogTakesEscape()) reset();
+    }, { label: "Stop animation", group: "Playback" });
     registerShortcut("R", () => { resetIconSpin(); reset(); }, { label: "Reset animation", group: "Playback" });
     registerShortcut("ArrowLeft", () => scrubActive(getActiveT() - 0.01), { preventDefault: true, label: "Scrub back", group: "Playback" });
     registerShortcut("ArrowRight", () => scrubActive(getActiveT() + 0.01), { preventDefault: true, label: "Scrub forward", group: "Playback" });

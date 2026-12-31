@@ -56,30 +56,17 @@
    wash. N-1 (X.KF.W13.e) — the "accent border" this comment promised, its
    hover declaration and its transition entry are all DELETED: there is no
    border box on a glass `.button` to paint (`.button { border: 0 }`). X-DS pass 1 (KF-P1-10): the tinted glow and the
-   1px rise are DELETED, so the 12% wash is the whole hover. */
+   1px rise are DELETED, so the 12% wash is the whole hover. The pressed ink
+   fades with the plate: it cut to the accent while the arrow still stood. */
 .btn-playback {
-    transition: background var(--duration-fast, 150ms) var(--ease-standard);
+    transition:
+        background var(--duration-fast, 150ms) var(--ease-standard),
+        color var(--duration-fast, 150ms) var(--ease-standard);
 }
 .btn-playback:hover {
     background: color-mix(in srgb, var(--color-progress) 12%, transparent);
 }
 
-/* G-KFW9-9 / K-5 (X.KF.W13.c) — `.btn-playback:focus-visible` is DELETED: it
-   declared the `--focus-ring-shadow` ring and `outline: none`. All FIVE subjects of
-   the rule are producer `Button`s (PlaybackRibbon ×2, SpringScene ×2,
-   StartingStyleTarget), and the glass Button renders `focus-ring` in its own
-   class list — so glass-ui 7.0.0's realized `.focus-ring:focus-visible`
-   (`@layer components`) already painted this exact token on this exact element:
-   the demo copy was pixel-identical in ordinary mode. Under forced-colors it was
-   worse than redundant. The producer's restoration lives UNLAYERED in
-   `a11y-overrides.css` (`.focus-ring:focus-visible { outline: 2px solid Highlight }`)
-   at the same (0,2,0) specificity and cascades EARLIER, so this rule's
-   `outline: none` erased the system ring on every transport button — G-KFW9-9's
-   WHC finding, reproduced at the bytes. The ground was re-derived per selector
-   BEFORE the act (OP-5) at `evidence/W13/c-op5-rederivation.md`. The act's other
-   half is in `design-idioms.css` (same commit, K-5): that counterpart is NOT a
-   copy of this one and is NOT deleted — it is ruled, there, beside its own
-   forced-colors arm. */
 /* N-3 (X.KF.W13.b) — the demo's `:active` press scale is DELETED: the producer
    Button already presses with its own spring scale (useLiquidPress), so the
    press affordance was doubled on Play/Pause (spring × transform ≈ 0.941) and
@@ -139,15 +126,71 @@
     opacity: 0;
     transform: scale(0.6);
 }
+/* Reduced motion: the two glyphs cross-fade in place, at their size (it was a
+   cut while glass's reduced-motion rule stilled this transition). */
 @media (prefers-reduced-motion: reduce) {
     .preview-eye__glyph {
-        transition: none;
+        transition-property: opacity;
+    }
+    [data-preview="shown"] .preview-eye__glyphs [data-glyph="eye-off"],
+    [data-preview="hidden"] .preview-eye__glyphs [data-glyph="eye"] {
+        transform: none;
     }
 }
 
-/* The time scrub is a timeline: on a coarse pointer it answers a finger over
-   glass's larger touch band (its documented token; the rail's look does not
-   change). */
-.scrub-rail {
-    --slider-touch-target: 2.75rem;
+/* Reverse's arrow flips with its pressed state: it narrows to a line, then
+   widens mirrored. Under reduced motion it does not turn: the arrow and its
+   mirror, stacked in one cell, swap by opacity in place, one at a time, as the
+   flip shows one arrow at a time (both at once would draw the two-way arrow,
+   which means "alternate" in the pane). One clock drives the pair: the arrow
+   holds its first half and the mirror its second, so the swap spreads over
+   the whole clock, and a press undone mid-way turns that one clock back from
+   where it stands. The flip is a utility transition, which glass's
+   `reduced-motion` layer stills to a cut; that layer outranks `utilities`,
+   and these rules sit in no layer. */
+@property --reverse-turn {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+.reverse-glyphs {
+    display: grid;
+}
+.reverse-glyphs > * {
+    grid-area: 1 / 1;
+}
+.reverse-glyphs [data-glyph="mirrored"] {
+    scale: -1 1;
+    opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .reverse-glyphs {
+        /* One glyph out, then the other in: two 100 ms fades. */
+        transition: --reverse-turn 0.2s linear;
+    }
+    [aria-pressed="true"] .reverse-glyphs {
+        --reverse-turn: 1;
+    }
+    .reverse-glyphs [data-glyph="flip"] {
+        scale: none;
+        opacity: clamp(0, 1 - 2 * var(--reverse-turn), 1);
+    }
+    .reverse-glyphs [data-glyph="mirrored"] {
+        opacity: clamp(0, 2 * var(--reverse-turn) - 1, 1);
+    }
+}
+
+/* A playing clock on a glass Slider nobody is using (@composables/usePlayhead):
+   the fill and the handle stand at the clock's own fraction, frame by frame,
+   with no glide between frames. `--playhead` is written on the two of them,
+   and nothing inside them inherits it: a frame restyles what it moves. Glass writes the handle's fraction inline, so
+   the clock's is important: the end a finger takes is the end it sees. */
+@property --playhead {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+[data-playhead] :is(.slider-range, .slider-thumb) {
+    --slider-p: var(--playhead) !important;
+    --slider-step-duration: 0s;
 }

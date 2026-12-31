@@ -125,8 +125,8 @@ async function openSequenceSheet(w: number, ht: number) {
     });
     await nextTick();
     storedControls.isControlsPanelOpen = true;
-    await nextTick();
-    await nextTick();
+    // The pane comes in a frame after the sheet's plate, once its parts are in.
+    await vi.waitFor(() => expect(document.querySelector('[data-stub="SheetContent"] .controls-pane .seq-lane-scrub')).not.toBeNull());
     return calls;
 }
 

@@ -132,7 +132,7 @@
                  graduated field, not blank glass. -->
             <div
                 ref="railEl"
-                class="spring-rail kf-focus-ring relative w-full h-12 cursor-pointer select-none"
+                class="spring-rail focus-ring relative w-full h-12 cursor-pointer select-none"
                 :class="{
                     'spring-rail--derby': demo.derbyActive.value,
                     'spring-rail--dragging': dragging,
@@ -719,8 +719,8 @@ const onKeydown = (e: KeyboardEvent) => {
        margin-top, `.spring-target-marker` top + margin-top, `.spring-track`
        inset, `.derby-lanes` inset) — a flex container with no in-flow children
        lays nothing out. Only `container-type` was ever load-bearing here.
-       X.KF.W13X.spring (UIA-KF-305) — the rail's `kf-focus-ring` is a
-       box-shadow on THIS 48 px gesture box, so the box carries the field rung's
+       X.KF.W13X.spring (UIA-KF-305) — the rail's `focus-ring` is an
+       outline on THIS 48 px gesture box, so the box carries the field rung's
        radius: the ring is a rounded well around the track, never a sharp
        rectangle that matches no drawn shape. */
     container-type: inline-size;
@@ -1196,21 +1196,11 @@ const onKeydown = (e: KeyboardEvent) => {
    ⟨cmd⟩ `grep -rn derby-fade-in demo` → the declaration and the single
    `.derby-lanes` reference, both in this file, nothing else in either tree. */
 
+/* Reduced motion: no settle pulse. The overlay's opacity transition has no
+   entry here: it is a fade, and glass stills only its own motion, so it
+   keeps its 220 ms under reduced motion too. */
 @media (prefers-reduced-motion: reduce) {
     .settle-pulse--fire {
-        animation: none;
-    }
-    /* D-3 / K-6 — this declaration is NOT redundant and is not deleted: the
-       installed a11y-overrides' universal PRM rule constrains `animation-
-       duration` and `iteration-count`, never `animation-name`, so removing the
-       local `none` would leave a 0.01ms pulse still firing its events. The
-       overlay's opacity TRANSITION has no entry here on purpose — that same
-       universal rule forces `transition-property: opacity … 0.1s !important`, so
-       any local declaration would be dead CSS, which is the very class this
-       packet is clearing out. (It is also the recorded PRM irony: the override
-       accidentally gives reduced-motion users a smoother exit than the default
-       path had, and that is a fact about the override, not about this file.) */
-    .derby-lanes {
         animation: none;
     }
 }

@@ -18,6 +18,7 @@
          one config, no shadowing. -->
     <TooltipProvider :delay-duration="100" :skip-delay-duration="0">
     <ChromeDock
+        v-if="topDockDue"
         ref="chromeDockRef"
         :current-scene-id="resolvedScene.id"
         :scenes="scenes"
@@ -96,10 +97,14 @@
                 :style="sceneSwapStyle"
                 @pointerdown="engageStartScreen"
             >
+                <!-- The page's first scene mounts in a task of its own, once
+                     the shell and its docks have been painted: together they
+                     held a phone still for most of a second. -->
                 <Suspense
+                    v-if="sceneDue"
                     :key="activeSceneKey"
-                    @fallback="onSceneFallback"
-                    @resolve="onSceneResolved(); onSceneResolve(); onSceneContent()"
+                    @fallback="onSceneFallback(); onSceneAwaited()"
+                    @resolve="onSceneResolved(); onSceneResolve(); onSceneContent(); onFirstScene()"
                 >
                     <component
                         :is="activeSceneComponent"
@@ -115,8 +120,9 @@
     </EditorShell>
     <!-- UIA-KF-001/002 — the ONE toast surface: glass's Toaster (fixed on the
          --z-toast layer), mounted here, above every scene key, so a toast
-         raised just before a scene switch survives it. -->
-    <Toaster />
+         raised just before a scene switch survives it. On a phone's narrow
+         window it stands at the top: the transport dock is at the foot. -->
+    <Toaster :position="narrow ? 'top-right' : 'bottom-right'" />
     <!-- A2-KE-L1-15 (c) — the document-level singleton (the rainbow-gradient
          paint server the ribbon's Apply glyph strokes): the app's, mounted
          ONCE here. It rode the super-keyed controls group, so every scene
@@ -144,6 +150,8 @@ import "@styles/page-swap.css";
 import {
     computed,
     markRaw,
+    nextTick,
+    onMounted,
     provide,
     ref,
     shallowRef,
@@ -159,6 +167,9 @@ import {
 } from "@components/instrument/transport/injectionKeys";
 
 import { EditorShell } from "@components/instrument/shell";
+import { loadControlsPane } from "@components/instrument/pane/controlsPane";
+import { arrive } from "@utils/arrive";
+import { nextPaint } from "@utils/nextPaint";
 import EditorStartScreen from "./hero/EditorStartScreen.vue";
 // T.D13 — the home hero's Aurora backdrop (colocated in shell/ beside
 // the start screen it backs; imported directly, not via the barrel — a
@@ -176,6 +187,7 @@ import { ChromeDock, MbabbMenu } from "@app/dock";
 // DP-02 (CC-03) — the root tooltip provider (see the template wrap). The
 // Glass-7/reka root-provider pattern; demo-owned, no Glass ask.
 import { TooltipProvider } from "@mkbabb/glass-ui/tooltip";
+import { useMediaQuery } from "@vueuse/core";
 import { Toaster } from "@mkbabb/glass-ui/toast";
 
 import type { AnimationGroup } from "@mkbabb/keyframes.js";
@@ -251,6 +263,37 @@ const stageMode = computed(() => resolvedScene.value.stageMode);
 const controlSurfaces = computed(() => machine.controlSurfaces.value);
 
 const sceneRef = shallowRef<SceneExposedApi | null>(null);
+
+// The page mounts in turns, each painted before the next begins: the shell with
+// the transport dock and Home's words; the scene; the top dock and its menus;
+// and on a scene page the controls pane, a chunk of its own (`controlsPane`).
+// The transport dock is first because the page is laid out from its measured
+// height: mounted later, it moved the top dock.
+const sceneDue = shallowRef(false);
+const topDockDue = shallowRef(false);
+onMounted(async () => {
+    // Two frames: Home's words begin their fade in the second.
+    await nextPaint();
+    await nextPaint();
+    sceneDue.value = true;
+    await nextPaint();
+    topDockDue.value = true;
+    await nextTick();
+    arrive(document.querySelector<HTMLElement>("[data-dock-tether=top]"));
+});
+let firstScene = true;
+let sceneAwaited = false;
+const onSceneAwaited = () => {
+    sceneAwaited = true;
+};
+const onFirstScene = () => {
+    if (!firstScene) return;
+    firstScene = false;
+    // The shell is on the screen by now, so the scene comes in by an arrival of
+    // its own. One whose chunk was waited for has its fade from the scene swap.
+    if (!sceneAwaited) arrive(sceneHostEl.value);
+    if (!isHome.value) void nextPaint().then(loadControlsPane);
+};
 
 // The scene-swap subject: the host the View Transition morphs and the focus
 // target routed to on `transition.finished` (the a11y MANDATORY).
@@ -454,6 +497,9 @@ const {
     getRunSceneSwitch: () => runSceneSwitch,
 });
 
+/** Glass's own phone width for its toasts (`sm`). */
+const narrow = useMediaQuery("(max-width: 639px)");
+
 // Native View Transitions wrap the (synchronous) scene-id mutation; the no-VT
 // path falls through to the SpringProgress cross-dissolve unchanged, and focus
 // routes to the scene host on `finished` (a11y). Every scene-nav entry (the dock
@@ -536,21 +582,19 @@ const { sceneSwapStyle, onSceneFallback, onSceneResolve } = useSceneSwap(
 :global(:root:active-view-transition-type(kf-page)) {
     --vt-duration: var(--route-lateral-clock);
     --vt-ease: var(--route-lateral-spring);
+    /* The swap's fades, delays and the fold's trade (dock-swap.css,
+       page-swap.css) keep a length of their own: a trade read off the route's
+       clock would begin late whenever glass lengthens that clock. The glides
+       keep `--vt-duration`. */
+    --kf-swap-clock: calc(0.21s * var(--motion-tempo));
 }
 /* FORTY-SIXTH A (reduced motion is a fade, never a cut) — under reduced
    motion a swap is one fade of the page (useSceneTransition), so nothing in
    it is named: a named element would stand at its new place at once, its two
-   images over each other (glass's reduced-motion sheet sets each group's
-   animation to none). */
+   images over each other (glass's reduced-motion sheet stills each group). */
 @media (prefers-reduced-motion: reduce) {
     :global(:root:active-view-transition-type(kf-page) *) {
         view-transition-name: none !important;
-    }
-    /* The new page's image waits unseen for its fade, which starts once the
-       transition is ready: without this it stood at full strength in the
-       frame before the fade (read 1, then 0, then rising). */
-    :global(:root:active-view-transition-type(kf-page)::view-transition-new(root)) {
-        opacity: 0;
     }
 }
 

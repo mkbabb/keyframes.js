@@ -170,6 +170,8 @@ test("a scene's keys never travel into the next scene", async ({ page }) => {
     // Switch scene through the app (the dock's Scene select), not by typing a
     // URL. The dock rests collapsed; a pointer over it opens it, as a hand does.
     const dock = await page.locator(".glass-dock").first().boundingBox();
+    // From elsewhere on the page: the dock opens for a pointer that moves onto it.
+    await page.mouse.move(5, 5);
     await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2);
     await page
         .waitForFunction(() => !document.querySelector(".glass-dock")?.classList.contains("collapsed"), null, { timeout: 4000 })
@@ -231,6 +233,10 @@ test.describe("on a phone", () => {
         await page.waitForFunction(() => /rotate3d/.test(document.querySelector(".graph > div")?.style.transform ?? ""), null, { timeout: 20_000 });
         await rest(page, 1500);
         const len0 = await page.evaluate(() => history.length);
+        // The sheet is open and stays so: the swap's focus on the new scene once
+        // shut it, and there was nothing for the tap to lower.
+        expect(await query(page)).toEqual({ path: "/cube", sheet: "1" });
+        await expect(page.locator(".controls-drawer-content")).toBeVisible();
 
         // A tap on the die lowers the sheet: the view's state, written in place
         // (closed is a phone's rest, so the key leaves the link).

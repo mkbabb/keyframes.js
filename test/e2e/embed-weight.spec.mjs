@@ -69,3 +69,37 @@ test("the slice's stylesheet carries no inlined font corpus", async ({ page }) =
     expect(r.css).toBeGreaterThan(0);
     expect(r.css).toBeLessThan(400_000);
 });
+
+test("every font file the slice's stylesheet names is served, and the numerals' face loads", async ({ page }) => {
+    await page.goto(embedUrl());
+    await page.waitForSelector(".cube", { timeout: 20_000 });
+    const urls = await page.evaluate(() => {
+        const out = new Set();
+        const walk = (list, base) => {
+            for (const rule of list) {
+                if (rule instanceof CSSFontFaceRule)
+                    for (const [, url] of rule.style.getPropertyValue("src").matchAll(/url\("?([^")]+)"?\)/g))
+                        out.add(new URL(url, base).href);
+                if (rule.cssRules) walk(rule.cssRules, base);
+            }
+        };
+        for (const sheet of document.styleSheets) walk(sheet.cssRules, sheet.href ?? document.baseURI);
+        return [...out];
+    });
+    // The numerals' two and glass's six.
+    expect(urls.filter((u) => u.includes("instrument-serif"))).toHaveLength(2);
+    expect(urls.length).toBeGreaterThanOrEqual(8);
+    const unserved = [];
+    for (const url of urls) {
+        const res = await page.request.get(url);
+        // A missing path may answer with the site's page: read the file's own signature.
+        const signature = (await res.body()).subarray(0, 4).toString("latin1");
+        if (!res.ok() || signature !== "wOF2") unserved.push(url);
+    }
+    expect(unserved).toEqual([]);
+    const loaded = await page.evaluate(async () => {
+        const faces = await document.fonts.load('italic 400 48px "Instrument Serif"', "20");
+        return faces.map((f) => `${f.style} ${f.status}`);
+    });
+    expect(loaded).toEqual(["italic loaded"]);
+});

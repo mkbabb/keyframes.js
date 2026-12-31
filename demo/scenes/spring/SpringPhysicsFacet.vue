@@ -127,7 +127,7 @@
                                         :ref="(el) => { termEls[p.key] = el as HTMLElement | null; }"
                                         type="button"
                                         class="param-term focus-ring"
-                                        @pointerdown="(e: PointerEvent) => { if (e.pointerType === 'mouse') openTerm = p.key; }"
+                                        @pointerdown="(e: PointerEvent) => { if (e.pointerType === 'mouse') onTermOpen(p.key, true); }"
                                     >
                                         {{ p.label }}
                                     </button>
@@ -135,7 +135,7 @@
                                 <PopoverContent
                                     :side="rail ? 'right' : 'top'"
                                     align="start"
-                                    :side-offset="rail ? outsideOffset(p.key) : 6"
+                                    :side-offset="rail ? termOffset[p.key] : 6"
                                     class="max-w-64 text-small"
                                 >
                                     {{ p.explanation }}
@@ -174,6 +174,7 @@
                      track rule outranks it, so it never landed (served: a 5-layer
                      track edge under it). The track's lighting is glass's, cited
                      to O-87; no stronger local override. -->
+                <MountTurn>
                 <ToggleGroup
                     type="single"
                     class="preset-grid grid w-auto max-w-none grid-cols-2 items-stretch gap-2 rounded-none bg-transparent p-0"
@@ -202,6 +203,7 @@
                     <TooltipContent>{{ t.preset.blurb }}</TooltipContent>
                     </Tooltip>
                 </ToggleGroup>
+                </MountTurn>
                 <Separator />
                 <!-- ── FIFTY-FOURTH — THE PEAK OVERSHOOT CHART ───────────────────
                      The EXACT analytic peak overshoot `exp(-ζπ/√(1-ζ²))` drawn
@@ -209,10 +211,12 @@
                      a drag or the arrow keys write the damping through the SAME
                      ref the damping row above writes (it replaced P.W6's banded
                      response × damping field). -->
-                <SpringHeatmap
-                    v-model:response="demo.response.value"
-                    v-model:damping-fraction="demo.dampingFraction.value"
-                />
+                <MountTurn>
+                    <SpringHeatmap
+                        v-model:response="demo.response.value"
+                        v-model:damping-fraction="demo.dampingFraction.value"
+                    />
+                </MountTurn>
                 </FadingScroll>
             </ConfiguratorLayer>
         </div>
@@ -221,6 +225,7 @@
 
 <script setup lang="ts">
 import { formatNumber, formatSeconds } from "@utils/formatNumber";
+import { MountTurn } from "@components/instrument/pane/composables/useMountTurns";
 import { computed, h, inject, onBeforeUnmount, reactive, ref, useId, type Ref } from "vue";
 import { Check, Diamond } from "@lucide/vue";
 import { Separator } from "@mkbabb/glass-ui";
@@ -280,15 +285,20 @@ const PARAMS: readonly ParamRow[] = [
  *  right of the word by the distance to the pane's outer edge plus a gap, so it
  *  stands in the gutter beside the rail and covers none of the pane's controls. */
 const uid = useId();
-const termEls = reactive<Record<ParamKey, HTMLElement | null>>({ response: null, damping: null });
+const termEls: Record<ParamKey, HTMLElement | null> = { response: null, damping: null };
 /** The one term whose explanation is open (a press opens it at once; glass's
  *  hover arm opens and closes it on its own clocks). */
 const openTerm = ref<ParamKey | null>(null);
 const onTermOpen = (key: ParamKey, open: boolean): void => {
-    if (open) openTerm.value = key;
-    else if (openTerm.value === key) openTerm.value = null;
+    if (open) {
+        termOffset[key] = outsideOffset(key);
+        openTerm.value = key;
+    } else if (openTerm.value === key) openTerm.value = null;
 };
 const OUTSIDE_GAP = 12;
+/** Each explanation's distance, measured as it opens: read in the render, it
+ *  forced a layout for every value a dragged slider wrote. */
+const termOffset = reactive<Record<ParamKey, number>>({ response: OUTSIDE_GAP, damping: OUTSIDE_GAP });
 const outsideOffset = (key: ParamKey): number => {
     const term = termEls[key];
     const pane = term?.closest<HTMLElement>(".pane-frame");
@@ -529,7 +539,7 @@ const onPresetSelect = (
     .bake-glyph > * {
         transition:
             opacity var(--duration-normal, 240ms) ease,
-            scale var(--duration-normal, 240ms) var(--ease-cartoon-punch);
+            scale var(--spring-panel-duration) var(--spring-panel);
     }
     .bake-glyph__done,
     .bake-glyph[data-done] .bake-glyph__rest {

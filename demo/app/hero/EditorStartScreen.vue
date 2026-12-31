@@ -71,7 +71,7 @@
              the Scene list it names (the dock's), and the headline stays: a
              pick from that list, or a drag on the die, engages the stage. -->
         <h1 class="hero-display text-display-mega">
-            <button type="button" class="hero-press kf-focus-ring" aria-haspopup="listbox" @click="emit('pickScene')">
+            <button type="button" class="hero-press focus-ring" aria-haspopup="listbox" @click="emit('pickScene')">
                 <AnimatedText :text="hero.title" />
                 <span class="hero-dots"><TypingDots /></span>
             </button>

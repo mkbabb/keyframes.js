@@ -8,10 +8,10 @@
  *     transition starts, and the transition's update callback does not finish
  *     until the scene's commit point (`whenSceneReady`), so neither capture is
  *     the <Suspense> fallback.
- *   - KFA-26 / KFA-201 · LAST-TEN KF-16: an overlay mid-exit (the picked
- *     Select) is out of the old-state capture because its exit FADE plays out
- *     first; it is never `finish()`ed (that removed the list at full opacity
- *     in one frame).
+ *   - KFA-26 / KFA-201 · LAST-TEN KF-16: a list the pick has just closed holds
+ *     nothing and is never cut short: the swap starts a frame after the press,
+ *     with the list still in the page, and the list fades inside it as its own
+ *     group (page-swap.css; seen in test/e2e/page-swap.spec.mjs, P-5).
  *   - A2-KE-L1-13 / L1-14: the dead contract members are gone, the cube has one
  *     load path, and scene identity is spelled once.
  */
@@ -80,18 +80,10 @@ describe("KFA-24 — a URL change runs the View-Transition switch", () => {
 describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the resolved scene", () => {
     let startVT: ReturnType<typeof vi.fn>;
     let callbackDone: Promise<unknown> | null;
-    let exitFinished: { resolve: () => void; promise: Promise<void> };
-    let exitFinish: ReturnType<typeof vi.fn>;
-    let loopFinish: ReturnType<typeof vi.fn>;
-    const documentAsked = vi.fn(() => []);
+    let closing: HTMLElement;
 
     beforeEach(() => {
         callbackDone = null;
-        let resolveExit!: () => void;
-        exitFinished = {
-            promise: new Promise<void>((r) => (resolveExit = r)),
-            resolve: () => resolveExit(),
-        };
         startVT = vi.fn((arg: (() => Promise<void>) | { update: () => Promise<void> }) => {
             const cb = typeof arg === "function" ? arg : arg.update;
             callbackDone = Promise.resolve().then(cb);
@@ -99,39 +91,20 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
             return { ready: done, finished: done, updateCallbackDone: done, skipTransition() {}, types: new Set() };
         });
         (document as unknown as { startViewTransition: unknown }).startViewTransition = startVT;
-        // A closing Select's content: reka marks it data-state="closed" and runs its exit.
-        // It is a listbox (reka's SelectContentImpl renders `role: "listbox"` beside the state).
-        const closing = document.createElement("div");
+        // A closing Select's content: glass keys it (`data-leave-key`) and reka
+        // marks it data-state="closed" while it leaves. It is a
+        // listbox (reka's SelectContentImpl renders `role: "listbox"` beside the state).
+        closing = document.createElement("div");
+        closing.setAttribute("data-leave-key", "v-select");
         closing.setAttribute("role", "listbox");
         closing.setAttribute("data-state", "closed");
         document.body.append(closing);
-        exitFinish = vi.fn();
-        loopFinish = vi.fn();
-        const exit = {
-            effect: { target: closing, getComputedTiming: () => ({ endTime: 150 }) },
-            finished: exitFinished.promise,
-            finish: exitFinish,
-        };
-        // An infinite animation inside closed content is not an exit.
-        const loop = {
-            effect: { target: closing, getComputedTiming: () => ({ endTime: Infinity }) },
-            finished: new Promise<void>(() => {}),
-            finish: loopFinish,
-        };
-        // The overlay is asked, never the document: WebKit can crash the page
-        // on `document.getAnimations()`.
-        (closing as unknown as { getAnimations: unknown }).getAnimations = () => [exit, loop];
-        (document as unknown as { getAnimations: unknown }).getAnimations = documentAsked;
     });
     afterEach(() => {
         delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
-        expect(documentAsked).not.toHaveBeenCalled();
-        documentAsked.mockClear();
-        delete (document as unknown as { getAnimations?: unknown }).getAnimations;
         document.body.replaceChildren();
     });
-
-    it("lets the closing overlay's exit fade play out before the capture, then holds the update callback until the scene is ready", async () => {
+    const mountSwitch = () => {
         const mutate = vi.fn();
         let resolveReady!: () => void;
         const whenSceneReady = vi.fn(() => new Promise<() => void>((r) => (resolveReady = () => r(() => {}))));
@@ -148,23 +121,23 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
             },
         });
         wrapper = mount(Host);
+        return { mutate, whenSceneReady, run: (id: string) => run(id), ready: () => resolveReady() };
+    };
+
+    it("starts a frame after the press with the closing list still leaving, then holds the update callback until the scene is ready", async () => {
+        const { mutate, whenSceneReady, run, ready: resolveReady } = mountSwitch();
         // C3-KF-02 (OD19 repair 3) — home's backdrop is a loader like a
         // scene's; the idle warm settles it before a pick, as here.
         await scenesModule.loadScene(HOME_SCENE_ID);
         run(HOME_SCENE_ID);
-        // The cure gates on ONE frame (reka marks the content closed a frame
-        // after the pick), then waits on the exit's own `finished`.
+        await flush(1);
+        expect(startVT, "before the press's own frame").not.toHaveBeenCalled();
         await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        await flush();
-        // LAST-TEN KF-16 — the exit is never cut short: no `finish()`, and the
-        // transition does not start while the list is still fading.
-        expect(exitFinish).not.toHaveBeenCalled();
-        expect(startVT).not.toHaveBeenCalled();
-        exitFinished.resolve();
-        await flush();
+        await flush(1);
+        // Nobody has said the list's leave is over, and it is still there.
+        expect(closing.isConnected).toBe(true);
+        expect(closing.dataset.state).toBe("closed");
         expect(startVT).toHaveBeenCalledTimes(1);
-        expect(exitFinish).not.toHaveBeenCalled();
-        expect(loopFinish).not.toHaveBeenCalled();
         expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
         expect(whenSceneReady).toHaveBeenCalledWith(HOME_SCENE_ID);
         // The update callback is still open: the new capture waits for the commit point (KFA-25).
@@ -175,6 +148,24 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         resolveReady();
         await flush();
         expect(settled).toBe(true);
+    });
+
+    it("does not wait on a tooltip closing under the press", async () => {
+        // FORTY-SIXTH A — every dock seat is a tooltip's trigger; the tooltip
+        // glass keys and closes on the press holds nothing either.
+        closing.remove();
+        const tooltip = document.createElement("div");
+        tooltip.setAttribute("data-leave-key", "v-tooltip");
+        tooltip.setAttribute("data-state", "closed");
+        document.body.append(tooltip);
+        const { mutate, run } = mountSwitch();
+        await scenesModule.loadScene(HOME_SCENE_ID);
+        run(HOME_SCENE_ID);
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
+        await flush();
+        expect(tooltip.isConnected).toBe(true);
+        expect(startVT).toHaveBeenCalledTimes(1);
+        expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
     });
 });
 

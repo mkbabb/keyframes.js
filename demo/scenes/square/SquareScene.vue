@@ -92,15 +92,6 @@
                  visually-hidden read-out per axis, tracking the box's
                  painted deflection (the SubjectAxes seat below; r3res2c).
 
-                 §B.1 row 5 — the ring idiom is `kf-focus-ring`, not the bare
-                 `focus-ring`. glass-ui 7.0.0 ships a REALIZED `.focus-ring:focus-visible`
-                 inside `@layer components` that also binds `border-radius:
-                 var(--radius-pill)`; the demo's unlayered same-named rule won the
-                 box-shadow and silently inherited the producer's pill radius onto
-                 rectangular hosts. KF.W6 renamed the demo's rule (`a6418729`) and
-                 carried its own forced-colors restoration with it; this was one of
-                 the two hosts still wearing the bare class.
-
                  D-4/D-7 — THE ACCESSIBLE NAME IS NO LONGER POINTER-ONLY. The label
                  instructed a drag while every keyboard affordance (Arrow×4, Shift+Arrow,
                  PageUp/Down, Home, End, `c`) was undeclared, and all three on-screen
@@ -109,7 +100,7 @@
                  `aria-describedby` points at a visually-hidden twin of the visual hints. -->
             <div
                 ref="box"
-                class="demo-box text-display kf-focus-ring"
+                class="demo-box text-display focus-ring"
                 :class="{ 'demo-box--dragging': dragging && armed }"
                 :data-square-mode="mode"
                 role="group"
@@ -385,10 +376,11 @@ const takeOverFromPlayback = () => {
 // L-15 — one rounding rule (2 dp, so a screen reader announces a stable value,
 // not float noise): the string changes only when the 2 dp value does.
 const axisReadout = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
-const springReadout = computed(() => ({
-    x: axisReadout(deflX.value),
-    y: axisReadout(deflY.value),
-}));
+// It speaks at rest: the two are live regions, and rewritten in every frame of
+// a tour they asked a screen reader to talk without pause.
+const springReadout = computed<{ x: string; y: string }>((said) =>
+    said && !settled.value ? said : { x: axisReadout(deflX.value), y: axisReadout(deflY.value) },
+);
 
 // T.A13 — the FSM tracks the machine's play state. Play (rising edge) enters
 // `playback`: the group plays the honest four-corner tour — NO tumble. Pause

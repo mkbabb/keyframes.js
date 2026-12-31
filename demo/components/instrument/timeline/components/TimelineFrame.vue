@@ -80,6 +80,13 @@ const boxHeight = computed(() => height.value);
     overflow: hidden;
     transition: height var(--duration-fast) var(--ease-standard);
 }
+/* Reduced motion: the box takes its new height at once, with no travel (glass
+   does not still this rule there). */
+@media (prefers-reduced-motion: reduce) {
+    .timeline-frame {
+        transition-duration: 0s;
+    }
+}
 /* The live rule and its reserve share one cell: the cell is as tall as the
    tallest of them. */
 .timeline-frame-stack {

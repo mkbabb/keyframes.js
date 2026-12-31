@@ -6,12 +6,12 @@
          one that moves; the frame under it is the CSS of the moment. The pane
          host draws the one frame; this is its body. -->
     <div class="flex flex-col gap-3" data-timeline>
-        <CardContent class="relative p-0">
-            <ConfiguratorLayer label="Timeline" default-open body-class="flex grow flex-col gap-3 space-y-0 pb-4">
+        <div class="relative">
+            <ConfiguratorLayer label="Timeline" default-open class="timeline-layer" body-class="flex grow flex-col gap-3 space-y-0 pb-4">
                 <LaneTrack
                     ref="trackRef"
                     :class="[
-                        'kf-focus-ring timeline-track relative h-12 rounded-[var(--radius-field)] border border-border bg-muted cursor-pointer select-none overflow-x-clip overflow-y-visible touch-pan-y',
+                        'focus-ring timeline-track relative h-12 rounded-[var(--radius-field)] border border-border bg-muted cursor-pointer select-none overflow-x-clip overflow-y-visible touch-pan-y',
                     ]"
                     :data-empty="stops.length === 0 ? 'true' : undefined"
                     scrub-label="Playhead — scrub the animation"
@@ -33,7 +33,7 @@
                         <div
                             v-for="stop in stops"
                             :key="stop.id"
-                            class="kf-focus-ring timeline-stop absolute top-1/2 z-controls cursor-grab"
+                            class="focus-ring timeline-stop absolute top-1/2 z-controls cursor-grab"
                             :data-born="bornIds.has(stop.id) ? '' : undefined"
                             :data-state="restingId === stop.id ? 'current' : undefined"
                             :aria-current="restingId === stop.id ? 'true' : undefined"
@@ -66,7 +66,7 @@
                 <TimelineFrame v-if="frame.lines.length > 0" :words="frameWords" :reserve="reserveWords" />
                 <p v-else-if="stops.length === 0" class="text-caption text-muted-foreground">No keyframes.</p>
             </ConfiguratorLayer>
-        </CardContent>
+        </div>
 
         <!-- The verbs, in the pane's ribbon under its one hairline: a centred
              glass dock, the Keyframes sheet's idiom (owner [42]). A timeline
@@ -127,7 +127,6 @@
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRef, useTemplateRef, watch } from "vue";
 import { useDebounceFn } from "@vueuse/core";
 import { Copy, DiamondMinus, DiamondPlus } from "@lucide/vue";
-import { CardContent } from "@mkbabb/glass-ui";
 import { ConfiguratorLayer } from "@mkbabb/glass-ui/configurator";
 import { DockControl, DockSeparator, GlassDock } from "@mkbabb/glass-ui/dock";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@mkbabb/glass-ui/tooltip";
@@ -556,6 +555,14 @@ defineExpose({
 </script>
 
 <style scoped>
+/* On a desk the layer fills its card to the hairline, so its corner follows the
+   card's from 1px in, not from the card's padding. */
+@media (min-width: 1024px) {
+    .timeline-layer {
+        --radius-inset: 1px;
+    }
+}
+
 /* The visible diamond; the lane is inset by half its current diagonal
    (√2⁄2 × 1.25 = 0.8839), so an end stop sits inside the band. */
 :deep(.timeline-track) {
@@ -644,6 +651,16 @@ defineExpose({
 @media (prefers-reduced-motion: reduce) {
     .timeline-stop[data-state="current"] {
         scale: 1;
+    }
+    /* A stop born after the pane opened fades in at its size (glass does
+       not still this rule's scale under reduced motion). */
+    .timeline-stop[data-born] {
+        animation-name: timeline-stop-fade-in;
+    }
+}
+@keyframes timeline-stop-fade-in {
+    from {
+        opacity: 0;
     }
 }
 </style>

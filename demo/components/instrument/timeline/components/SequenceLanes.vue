@@ -332,6 +332,18 @@ const onLaneKeydown = (index: number, e: KeyboardEvent) => {
 .seq-lane-track:has(.seq-lane-handle[data-dragging]) .seq-lane-bar {
     background: color-mix(in srgb, var(--ball-tone) 55%, transparent);
 }
+/* Reduced motion: the grip says hover and hold by its tone alone, which
+   fades; it keeps its length (glass does not still this rule's
+   transform). */
+@media (prefers-reduced-motion: reduce) {
+    .seq-lane-handle::after,
+    .seq-lane-handle:hover::after,
+    .seq-lane-handle:focus-visible::after,
+    .seq-lane-handle[data-dragging]::after {
+        transform: translate(-50%, -50%);
+        transition: background 120ms ease;
+    }
+}
 
 /* UIA-KF-313 — the focus ring sits on the control's OWN shape: the grip of a
    re-time handle and the master clock's ball, not a square around their
@@ -342,13 +354,13 @@ const onLaneKeydown = (index: number, e: KeyboardEvent) => {
 }
 :deep(.seq-lane-scrub:focus-visible) .seq-lane-scrub-ball,
 .seq-lane-handle:focus-visible::after {
-    box-shadow: var(--focus-ring-shadow);
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: 2px;
 }
 @media (forced-colors: active) {
     :deep(.seq-lane-scrub:focus-visible) .seq-lane-scrub-ball,
     .seq-lane-handle:focus-visible::after {
-        outline: 2px solid Highlight;
-        outline-offset: 2px;
+        outline-color: Highlight;
     }
 }
 </style>
