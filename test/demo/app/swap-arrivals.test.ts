@@ -15,10 +15,11 @@
  *      The dispatch used to
  *      snap there: no transition, the docks and the die changed between two
  *      frames.
- *   3. The press is answered: only a closing list, menu or dialog holds the
- *      swap, until glass says its leave has finished. The pressed dock seat is a tooltip's trigger, which
- *      reka marks `data-state="closed"`, and its own press and hover
- *      transitions (200 and 300 ms) held every press before the swap began.
+ *   3. The press is answered: nothing that is leaving holds the swap, not the
+ *      list the pick has just closed (it fades inside the swap) and not the
+ *      pressed dock seat, a tooltip's trigger reka marks
+ *      `data-state="closed"`, whose own press and hover transitions (200 and
+ *      300 ms) once held every press before the swap began.
  *
  * jsdom has no View Transitions: the platform call, `:active-view-transition`
  * and the frame clock are stubbed, as the browser would answer them.
@@ -152,7 +153,7 @@ function running(target: Element): { animation: Animation; end: () => void } {
     return { animation, end };
 }
 
-describe("3. the press is answered: only a closing overlay's exit holds the swap", () => {
+describe("3. the press is answered: nothing that is leaving holds the swap", () => {
     it("starts the swap while the pressed seat's own transitions still run", async () => {
         const seat = document.createElement("button");
         seat.setAttribute("data-state", "closed");
@@ -168,10 +169,7 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
         seat.remove();
     });
 
-    it("waits for a closing list's leave, then starts", async () => {
-        // glass keys the list's content (`data-leave-key`), reka marks it
-        // closed while it leaves, and glass sends `leave-finished` from it
-        // once the leave's last frame has run (glass 11.1.1).
+    it("starts a frame after the press while the list it closed is still leaving", async () => {
         const list = document.createElement("div");
         list.setAttribute("role", "listbox");
         list.setAttribute("data-leave-key", "v-list");
@@ -180,12 +178,11 @@ describe("3. the press is answered: only a closing overlay's exit holds the swap
         const s = switcher();
         const going = s.run("cube");
         await flushPromises();
+        expect(s.started(), "before the press's own frame").toBe(0);
         frame();
-        await flushPromises();
-        expect(s.started(), "while the list fades").toBe(0);
-        list.dispatchEvent(new CustomEvent("leave-finished", { bubbles: true, composed: true, detail: { kind: "select" } }));
         await going;
-        expect(s.started(), "once it has faded").toBe(1);
+        expect(s.started(), "while the list fades").toBe(1);
+        expect(list.isConnected).toBe(true);
         list.remove();
     });
 });

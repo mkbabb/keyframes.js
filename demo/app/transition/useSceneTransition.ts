@@ -2,7 +2,6 @@ import { nextTick, ref, type Ref } from "vue";
 import { viewTransition, type ViewTransitionHandle } from "@mkbabb/keyframes.js";
 import { allScenes, loadScene, prepareScene, warmScenesAtIdle } from "../scene/scenes";
 import { clearDockSwap, dockWidths, markDockSwap, pinDockGlides } from "../dock/dockSwap";
-import { surfacesLeft } from "@utils/surfacesLeft";
 
 /**
  * Routes the scene-id mutation through the platform's native View Transitions.
@@ -31,10 +30,10 @@ import { surfacesLeft } from "@utils/surfacesLeft";
  * KFA-25 / KFA-76 / KFA-26 / KFA-201 (X.KF.W13X.scene) — the swap is ONE
  * cross-dissolve from the source scene to the destination scene, whole:
  *   1. BEFORE the transition starts, the destination chunk is resolved
- *      (`loadScene`; every chunk is also warmed at idle after first paint) and
- *      any overlay mid-exit (the Scene Select the pick just closed) finishes
- *      its own exit fade (LAST-TEN KF-16) — so the old-state capture carries
- *      no popover, and no ghost rows linger over the new scene.
+ *      (`loadScene`; every chunk is also fetched at idle after first paint) and
+ *      the press's own frame is painted. An overlay the pick just closed (the
+ *      Scene list) is not waited for: it leaves inside the transition, as a
+ *      group of its own (page-swap.css).
  *   2. The update callback mutates the scene id and then AWAITS the scene's
  *      commit point (`whenSceneReady`: the new scene bound, the chrome flipped
  *      with it) — so the new-state capture is the resolved scene, never the
@@ -112,7 +111,7 @@ export function useSceneTransition(opts: {
         // cross-fade starts only once the incoming scene can present whole.
         await Promise.allSettled([
             loadScene(id).then(() => prepareScene(id)),
-            settleClosingOverlays(),
+            pressPainted(),
         ]);
         if (gen !== generation) return;
         performance.measure("scene-swap:prepare", { start });
@@ -175,32 +174,14 @@ export function routeDirection(from: string, to: string): -1 | 0 | 1 {
 }
 
 /**
- * KFA-26 / KFA-201 — no overlay that is mid-exit rides into the old-state
- * capture. A pick closes its Select in the same event that asks for the
- * switch; one frame later the closing content carries reka's
- * `data-state="closed"` and is leaving.
+ * One frame: the press is answered (the list closes and begins to fade, the
+ * seat shows its press) before the page holds still for the new scene.
  *
- * LAST-TEN KF-16 — that exit PLAYS OUT, and the swap waits for it. It used
- * to be `finish()`ed (KFA-201: awaiting it held the swap ~300 ms, OD19
- * KF-P4), which removed the list at full opacity in the frame the swap began:
- * the one pick on the site whose list did not fade. The wait is glass's own
- * word that the leave is over (`leave-finished`), where it used
- * to read the exit's animations, and the destination chunk resolves beside it
- * (`Promise.allSettled` in `runSceneSwitch`), so the wait is the list's own
- * fade and no more.
- *
- * FORTY-SIXTH A ("the press waits") — only a closing overlay's leave holds
- * the swap: a list, a menu or a dialog (`OVERLAY`). Every dock seat is a
- * tooltip's trigger, and a tooltip closing on the press is not waited for:
- * the lateral swap does not draw the old page, so its fade runs on in the
- * live page. (The test used to be any animation under `[data-state="closed"]`,
- * which caught the pressed seat's own press and hover transitions and held
- * every press 150 to 340 ms before the swap began; served, 1440 and 390, 1x.)
+ * A closing list's fade used to hold the whole swap, because the lateral route
+ * does not draw the old page and the list was cut off in the swap's first
+ * frame. It now carries its own name while a swap runs (page-swap.css), so its
+ * fade goes on over the arriving scene and the swap waits for nothing.
  */
-const OVERLAY = '[role="listbox"], [role="menu"], [role="dialog"]';
-
-async function settleClosingOverlays(): Promise<void> {
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    await surfacesLeft(OVERLAY);
-    await nextTick();
+function pressPainted(): Promise<void> {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
