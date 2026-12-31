@@ -74,9 +74,8 @@
             <template #error>{{ invalidMessage }}</template>
         </LabeledInput>
 
+        <MountTurn v-for="field in ENUM_FIELDS" :key="field.key">
         <LabeledField
-            v-for="field in ENUM_FIELDS"
-            :key="field.key"
             :label="field.label"
             v-slot="{ controlId, labelledBy, describedBy }"
         >
@@ -136,12 +135,14 @@
                 </SelectContent>
             </Select>
         </LabeledField>
+        </MountTurn>
 
-        <slot />
+        <MountTurn><slot /></MountTurn>
     </div>
 </template>
 
 <script setup lang="ts">
+import { MountTurn } from "../composables/useMountTurns";
 import type { KeyframesAnimation } from "@mkbabb/keyframes.js";
 import { getStoredAnimationOptions } from "@state";
 

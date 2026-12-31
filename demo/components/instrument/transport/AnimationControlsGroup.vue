@@ -42,7 +42,6 @@
         <component
             :is="controlsPane"
             v-if="hasControlSurfaces && controlsPane"
-            ref="paneWrapper"
             :key="superKey ?? ''"
             :animation-group="animationGroup"
             :blend-available="animationGroup.singleTarget"
@@ -133,7 +132,6 @@
             :get-scrub-t="getActiveT"
             :scrub-to="scrubActive"
             @toggle-controls="onToggleControls"
-            @warm-controls="paneWrapper?.warmPane()"
             @scrub-start="onScrubStart"
             @scrub-end="onScrubEnd"
         />
@@ -334,18 +332,14 @@ onMounted(() => {
 
 const transportDockRef = useTemplateRef<InstanceType<typeof TransportDock>>("transportDockRef");
 
-/** The phone's Controls seat: a press opens the sheet (an entry in history,
- *  so Back closes it) or closes it. */
-// P2f — the Controls seat's intent (a hand or the focus reaching for it)
-// mounts the scene's pane, unseen, ahead of the press (ControlsPaneWrapper
-// `warmPane`; an upright phone only).
-const paneWrapper = useTemplateRef<{ warmPane: () => void }>("paneWrapper");
 /** The page's first pane has been mounted (what it finds in the store is the
  *  address's, `first`). */
 let paneSeen = false;
 const onPaneMounted = (): void => {
     paneSeen = true;
 };
+/** The phone's Controls seat: a press opens the sheet (an entry in history,
+ *  so Back closes it) or closes it. */
 const onToggleControls = (): void => {
     const open = storedControls.value.isControlsPanelOpen !== true;
     if (open) {

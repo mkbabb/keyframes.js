@@ -15,6 +15,9 @@ import {
     DropdownMenuRadioItem,
 } from "@mkbabb/glass-ui/menu";
 import { provideDockPlate, useDockEdgeOffset } from "@composables/dockEdge";
+import { fetchChunks } from "@utils/pageChunks";
+import { surfaceLanded } from "@utils/surfaceLanded";
+import { whenIdle } from "@utils/whenIdle";
 // T.C1 — the elision RENDER consumes T.B5's AUTHORITATIVE cardinality model
 // (the DFA projection — ONE source of the count arithmetic, per lane 18's
 // dual-formula rule).
@@ -319,18 +322,35 @@ const surfaceTrigger = useTemplateRef<{ $el: HTMLElement }>("surfaceTrigger");
 const surfaceMenuOffset = useDockEdgeOffset(() => surfaceTrigger.value?.$el, surfaceMenuOpen, dockPlate);
 
 // X.KF.W13X.dock · UIA-KF-242 — warm on INTENT, and the intent is OPENING the
-// list: every scene's chunk is fetched as the list opens, so most picks resolve
-// with no pending window whatever the input. The per-row hover/focus warm this
-// replaces (X.KF.W13U.d5) never ran for touch (no hover precedes a tap) and ran
-// for the keyboard only on the rows it arrowed through. Latency only — the one
-// commit point in App.vue holds the chrome either way; a repeat warm is a
-// cached import.
-// C3-KF-02 — Home's row is in the list too, so its backdrop chunk warms with
-// the scenes' (`scenes.ts` `HomeBackdrop`).
-watch(sceneSelectOpen, (open) => {
+// list (a hover never comes before a tap, and the keyboard hovers no row):
+// every scene's chunk is fetched and evaluated ahead of the pick, Home's
+// backdrop with them (C3-KF-02). Latency only: a pick that comes first loads
+// its own scene (`loadScene`), and a repeat warm is a cached import.
+// The warm never runs in the opening: evaluating the scenes, three.js among
+// them, in the press held the list back and shook its first frames. It starts
+// once the list has landed, one scene to an idle period, and stops when the
+// list closes.
+watch(sceneSelectOpen, (open, _was, onCleanup) => {
     if (!open) return;
-    emit("warmScene", props.homeScene.id);
-    for (const scene of props.scenes) emit("warmScene", scene.id);
+    const queue = [props.homeScene.id, ...props.scenes.map((s) => s.id)];
+    let closed = false;
+    let cancel = (): void => {};
+    onCleanup(() => {
+        closed = true;
+        cancel();
+    });
+    const warmNext = (): void => {
+        const id = queue.shift();
+        if (id === undefined) return;
+        emit("warmScene", id);
+        cancel = whenIdle(warmNext);
+    };
+    void nextTick(() => {
+        const list = document.getElementById(sceneTrigger.value?.$el.getAttribute("aria-controls") ?? "");
+        void surfaceLanded(list).then(() => {
+            if (!closed) cancel = whenIdle(warmNext);
+        });
+    });
 });
 // The Home seat is a page change too, and its own intent: reaching for it
 // (a hover, the press itself, focus) loads Home's backdrop before the press
@@ -350,10 +370,17 @@ const warmHome = (): void => emit("warmScene", props.homeScene.id);
 // The Vite dynamic-import warmup, the same shape the scene warm uses
 // (`app/scene/scenes.ts` `warmScene`): a rejected warm is swallowed here, and
 // the real mount surfaces any error through the pane's own async boundary.
+// The editor itself (Monaco, and the formatter its text goes through) is only
+// fetched here, never evaluated: that is a long task, and it is the surface's
+// own, after it has opened (CSSCodeEditor). The whole warm waits for idle: on a
+// touch screen a hand "enters" the trigger at the press itself.
 const warmControlSurfaces = (): void => {
-    void import("@components/instrument/keyframes/KeyframesStringControls.vue").catch(
-        () => {},
-    );
+    whenIdle(() => {
+        fetchChunks(["vendor-monaco", "vendor-prettier"]);
+        void import("@components/instrument/keyframes/KeyframesStringControls.vue").catch(
+            () => {},
+        );
+    });
 };
 
 // ── The dock watcher: the hover mirror and the touch-gate watchdog (ONE) ──

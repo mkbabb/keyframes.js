@@ -2,6 +2,8 @@ import { defineAsyncComponent, type Component } from "vue";
 import { HOME_SCENE_ID } from "@state";
 import { loadControlsPane } from "@components/instrument/pane/controlsPane";
 import { UPRIGHT_PHONE_QUERY } from "@components/instrument/pane/sheetDetents";
+import { fetchChunks } from "@utils/pageChunks";
+import { whenIdle } from "@utils/whenIdle";
 
 // KF.W13U.d2 (OA-32) — each scene's icon is a LIVING miniature the scene
 // exports from its own directory: its motion is the scene's own animation data
@@ -190,44 +192,13 @@ export function warmScene(id: string): void {
  * has no deadline over a module's evaluation, so at 4x the hero's spin hitched
  * 62 to 92 ms while the other scenes' chunks evaluated. The build writes each
  * chunk's files into the page (`#kf-scene-chunks`, sceneChunkMapPlugin); the
- * warm adds a `modulepreload` for each script and a `preload` for each
- * stylesheet, so the module is fetched and parsed and waits in the module map.
+ * warm links them (`fetchChunks`), so the module is fetched and parsed and
+ * waits in the module map.
  * It is evaluated on intent (the Scene list opening, `warmScene`) or at the
  * switch. Without the list (the dev server) nothing is warmed at idle.
  */
-const sceneChunkFiles = (): Record<string, string[]> => {
-    try {
-        return JSON.parse(document.getElementById("kf-scene-chunks")?.textContent ?? "{}");
-    } catch {
-        return {};
-    }
-};
-
 export function warmScenesAtIdle(): void {
-    const fetchAll = () => {
-        const files = sceneChunkFiles();
-        const seen = new Set<string>();
-        for (const [id, chunk] of sceneChunks) {
-            if (intentOnly.has(id)) continue;
-            for (const file of files[chunk] ?? []) {
-                if (seen.has(file)) continue;
-                seen.add(file);
-                const href = new URL(file, document.baseURI).href;
-                if (document.querySelector(`link[href="${href}"]`)) continue;
-                const link = document.createElement("link");
-                if (file.endsWith(".css")) {
-                    link.rel = "preload";
-                    link.setAttribute("as", "style");
-                } else {
-                    link.rel = "modulepreload";
-                }
-                link.href = href;
-                document.head.appendChild(link);
-            }
-        }
-    };
-    if ("requestIdleCallback" in window) requestIdleCallback(fetchAll);
-    else setTimeout(fetchAll, 0);
+    whenIdle(() => fetchChunks([...sceneChunks].filter(([id]) => !intentOnly.has(id)).map(([, chunk]) => chunk)));
 }
 
 /**
