@@ -905,7 +905,13 @@ const onSheetOutside = (e: Event): void => {
     const target = original?.target ?? e.target;
     if ((original && keptPresses.has(original)) || (target instanceof Element && target.closest(KEEPS_SHEET))) {
         e.preventDefault();
+        return;
     }
+    // reka takes whatever held focus as the dialog mounted for its trigger, and
+    // a press on the trigger closes nothing. A change of scene leaves focus on
+    // the scene's host, so the whole stage was the trigger of a sheet that
+    // opened with the scene: a press there closes it here.
+    if (original?.type === "pointerdown") emit("setControlsPanelOpen", false);
 };
 
 // ── With one channel, Reset is a labelled row at the section's foot ──
