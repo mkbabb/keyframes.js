@@ -10,8 +10,12 @@ describe("usePlayhead: a playing clock on a glass Slider", () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
+    /** Glass's Slider, as far as the clock is concerned: a track with its fill, and a handle. */
+    const PARTS = '<span class="slider-track"><span class="slider-range"></span></span><span class="slider-thumb"></span>';
+
     const mount = (playing: boolean) => {
         const el = document.createElement("div");
+        el.innerHTML = PARTS;
         const t = ref(0);
         const live = ref(playing);
         const held = ref(false);
@@ -31,8 +35,9 @@ describe("usePlayhead: a playing clock on a glass Slider", () => {
             }
             return writes;
         };
-        const drawn = () => (el.dataset.playhead === undefined ? null : Number(el.style.getPropertyValue("--playhead")) * 5000);
-        return { el, t, live, held, model, run, drawn, scope };
+        const part = (which: string) => el.querySelector<HTMLElement>(which)!;
+        const drawn = () => (el.dataset.playhead === undefined ? null : Number(part(".slider-thumb").style.getPropertyValue("--playhead")) * 5000);
+        return { el, t, live, held, model, run, part, drawn, scope };
     };
 
     it("playing and untouched, every frame is drawn and the model is written about once a second", async () => {
@@ -40,6 +45,17 @@ describe("usePlayhead: a playing clock on a glass Slider", () => {
         expect(await h.run(120)).toBeLessThanOrEqual(3);
         expect(h.drawn()).toBeCloseTo(h.t.value, 6);
         expect(h.t.value - h.model.value).toBeLessThanOrEqual(1017);
+        h.scope.stop();
+    });
+
+    it("a frame writes the fill and the handle alone: nothing around them carries the clock", async () => {
+        const h = mount(true);
+        await h.run(10);
+        const at = h.part(".slider-thumb").style.getPropertyValue("--playhead");
+        expect(Number(at)).toBeGreaterThan(0);
+        expect(h.part(".slider-range").style.getPropertyValue("--playhead")).toBe(at);
+        expect(h.el.style.getPropertyValue("--playhead")).toBe("");
+        expect(h.part(".slider-track").style.getPropertyValue("--playhead")).toBe("");
         h.scope.stop();
     });
 
@@ -74,7 +90,6 @@ describe("usePlayhead: a playing clock on a glass Slider", () => {
     it("the mouse gone, the fill sets out from where glass drew it and closes on the clock with no jump", async () => {
         const h = mount(true);
         // A band 200 px long with a 20 px handle, drawn 9 px (a twentieth of the travel) behind the clock.
-        h.el.innerHTML = '<span class="slider-track"></span><span class="slider-thumb"></span>';
         const box = (left: number, width: number) => () => ({ left, width }) as DOMRect;
         await h.run(60);
         h.el.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));

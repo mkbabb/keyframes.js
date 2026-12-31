@@ -21,8 +21,9 @@ function drawnFraction(host: HTMLElement): number | null {
  * costs it a transition and three or four forced style passes, so a clock that
  * writes each frame halves a slowed phone's frame rate. While the clock plays
  * and nobody uses the slider, each frame writes only `--playhead` (0 to 1) on
- * `host`, which the fill and the handle read (playback-idiom.css); the model
- * follows once a second. Under a mouse, a Tab or a press, where glass draws its
+ * the fill and on the handle, which read it (playback-idiom.css); the model
+ * follows once a second. Written on `host`, everything inside inherited it and
+ * was restyled each frame. Under a mouse, a Tab or a press, where glass draws its
  * readout and holds the hand's value, the model carries the clock and glass
  * glides between its values, a little behind it. When the hand leaves, the fill
  * sets out from where glass drew it and closes on the clock over CATCH_UP_MS.
@@ -61,8 +62,13 @@ export function usePlayhead(
         model.value = next;
     };
     const fraction = (next: number): number => next / (clock.max() || 1);
+    let drawn: HTMLElement[] = [];
     const paint = (el: HTMLElement, at: number): void => {
-        el.style.setProperty("--playhead", String(Math.min(1, Math.max(0, at))));
+        if (!drawn.length || drawn.some((part) => !el.contains(part))) {
+            drawn = [...el.querySelectorAll<HTMLElement>(".slider-range, .slider-thumb")];
+        }
+        const playhead = String(Math.min(1, Math.max(0, at)));
+        for (const part of drawn) part.style.setProperty("--playhead", playhead);
     };
     /** The clock's fraction less what is left of `behind`: an even start and an even end. */
     const closing = (next: number): number => {
@@ -77,8 +83,8 @@ export function usePlayhead(
             const el = host.value;
             if (playing && !used && el) {
                 if (!painting) {
-                    const drawn = drawnFraction(el);
-                    behind = drawn === null ? 0 : fraction(next) - drawn;
+                    const from = drawnFraction(el);
+                    behind = from === null ? 0 : fraction(next) - from;
                     leftAt = performance.now();
                 }
                 paint(el, closing(next));

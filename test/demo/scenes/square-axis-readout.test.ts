@@ -17,8 +17,9 @@
  * registers its playback adapter with the machine as the shell does, and
  * presses Escape through the REAL transport shortcut layer
  * (`useControlsKeyboardShortcuts` → `useAnimationGroupActions.reset` → the
- * machine's RESET). The read-outs must equal the live transform at every
- * reading: the stage header's x/y (fed by the renderer, whichever writer
+ * machine's RESET). The read-outs must equal the live transform whenever the
+ * box is at rest (they are live regions, so they hold while it moves): the
+ * stage header's x/y (fed by the renderer, whichever writer
  * paints) and, after Escape, the identity the box is painted at.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -197,17 +198,34 @@ describe("square · the axis read-out derives from the live transform (§0fj 3)"
         expect(axes()).toEqual({ x: 0, y: 0 }); // …and the read-out says so
     });
 
-    it("the read-outs follow the live chase, not a gesture's end", async () => {
+    it("the read-outs hold while the box moves and speak where it comes to rest, not at a gesture's end", async () => {
         box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
         flush(3); // mid-chase: the box has left home but not arrived
         await nextTick();
         const mid = live();
         expect(mid.x).toBeGreaterThan(0);
         expect(mid.x).toBeLessThan(0.25);
-        same(axes(), mid);
+        expect(axes()).toEqual({ x: 0, y: 0 });
         settle();
         await nextTick();
         same(axes(), live());
         expect(axes().x).toBeCloseTo(0.25, 2);
+    });
+
+    it("the tour never rewrites a read-out: the live regions are silent until Pause", async () => {
+        const said: string[] = [];
+        await play();
+        const watching = new MutationObserver((rows) => rows.forEach((r) => said.push(r.target.textContent ?? "")));
+        for (const el of box.querySelectorAll("[role=status]")) watching.observe(el, { childList: true, characterData: true, subtree: true });
+        for (let i = 0; i < 60; i++) {
+            flush();
+            await nextTick();
+        }
+        expect(Math.abs(live().x) + Math.abs(live().y)).toBeGreaterThan(0.05); // the box is touring
+        expect(said).toEqual([]);
+        useSceneMachine().dispatch({ type: "PAUSE" });
+        await nextTick();
+        same(axes(), live());
+        watching.disconnect();
     });
 });

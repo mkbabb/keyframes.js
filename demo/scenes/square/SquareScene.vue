@@ -376,10 +376,11 @@ const takeOverFromPlayback = () => {
 // L-15 — one rounding rule (2 dp, so a screen reader announces a stable value,
 // not float noise): the string changes only when the 2 dp value does.
 const axisReadout = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
-const springReadout = computed(() => ({
-    x: axisReadout(deflX.value),
-    y: axisReadout(deflY.value),
-}));
+// It speaks at rest: the two are live regions, and rewritten in every frame of
+// a tour they asked a screen reader to talk without pause.
+const springReadout = computed<{ x: string; y: string }>((said) =>
+    said && !settled.value ? said : { x: axisReadout(deflX.value), y: axisReadout(deflY.value) },
+);
 
 // T.A13 — the FSM tracks the machine's play state. Play (rising edge) enters
 // `playback`: the group plays the honest four-corner tour — NO tumble. Pause

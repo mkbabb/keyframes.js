@@ -8,11 +8,10 @@
  *     transition starts, and the transition's update callback does not finish
  *     until the scene's commit point (`whenSceneReady`), so neither capture is
  *     the <Suspense> fallback.
- *   - KFA-26 / KFA-201 · LAST-TEN KF-16: an overlay mid-exit (the picked
- *     Select) is out of the old-state capture because its exit FADE plays out
- *     first, until glass says its leave is over (`leave-finished`); it is never
- *     cut short (a `finish()` removed the list at full opacity in one frame).
- *     A surface reopened mid-leave announces nothing and holds nothing.
+ *   - KFA-26 / KFA-201 · LAST-TEN KF-16: a list the pick has just closed holds
+ *     nothing and is never cut short: the swap starts a frame after the press,
+ *     with the list still in the page, and the list fades inside it as its own
+ *     group (page-swap.css; seen in test/e2e/page-swap.spec.mjs, P-5).
  *   - A2-KE-L1-13 / L1-14: the dead contract members are gone, the cube has one
  *     load path, and scene identity is spelled once.
  */
@@ -92,9 +91,8 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
             return { ready: done, finished: done, updateCallbackDone: done, skipTransition() {}, types: new Set() };
         });
         (document as unknown as { startViewTransition: unknown }).startViewTransition = startVT;
-        // A closing Select's content: glass keys it (`data-leave-key`), reka
-        // marks it data-state="closed" while it leaves, and glass dispatches
-        // `leave-finished` from it once the leave's last frame has run. It is a
+        // A closing Select's content: glass keys it (`data-leave-key`) and reka
+        // marks it data-state="closed" while it leaves. It is a
         // listbox (reka's SelectContentImpl renders `role: "listbox"` beside the state).
         closing = document.createElement("div");
         closing.setAttribute("data-leave-key", "v-select");
@@ -106,8 +104,6 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
         document.body.replaceChildren();
     });
-    const leaveFinished = () =>
-        closing.dispatchEvent(new CustomEvent("leave-finished", { bubbles: true, composed: true, detail: { kind: "select" } }));
     const mountSwitch = () => {
         const mutate = vi.fn();
         let resolveReady!: () => void;
@@ -128,22 +124,19 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         return { mutate, whenSceneReady, run: (id: string) => run(id), ready: () => resolveReady() };
     };
 
-    it("lets the closing overlay's exit fade play out before the capture, then holds the update callback until the scene is ready", async () => {
+    it("starts a frame after the press with the closing list still leaving, then holds the update callback until the scene is ready", async () => {
         const { mutate, whenSceneReady, run, ready: resolveReady } = mountSwitch();
         // C3-KF-02 (OD19 repair 3) — home's backdrop is a loader like a
         // scene's; the idle warm settles it before a pick, as here.
         await scenesModule.loadScene(HOME_SCENE_ID);
         run(HOME_SCENE_ID);
-        // The cure gates on ONE frame (reka marks the content closed a frame
-        // after the pick), then waits on glass's `leave-finished`.
+        await flush(1);
+        expect(startVT, "before the press's own frame").not.toHaveBeenCalled();
         await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        await flush();
-        // LAST-TEN KF-16 — the exit is never cut short: the transition does
-        // not start while the list is still fading, and the list stays.
-        expect(startVT).not.toHaveBeenCalled();
+        await flush(1);
+        // Nobody has said the list's leave is over, and it is still there.
         expect(closing.isConnected).toBe(true);
-        leaveFinished();
-        await flush();
+        expect(closing.dataset.state).toBe("closed");
         expect(startVT).toHaveBeenCalledTimes(1);
         expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
         expect(whenSceneReady).toHaveBeenCalledWith(HOME_SCENE_ID);
@@ -157,22 +150,9 @@ describe("KFA-25 / KFA-26 / KFA-201 — the switch prepares, then captures the r
         expect(settled).toBe(true);
     });
 
-    it("lets a surface reopened mid-leave go: it announces nothing, and the swap does not wait on it", async () => {
-        const { mutate, run } = mountSwitch();
-        await scenesModule.loadScene(HOME_SCENE_ID);
-        run(HOME_SCENE_ID);
-        await new Promise<void>((r) => requestAnimationFrame(() => r()));
-        await flush();
-        expect(startVT).not.toHaveBeenCalled();
-        closing.setAttribute("data-state", "open");
-        await flush();
-        expect(startVT).toHaveBeenCalledTimes(1);
-        expect(mutate).toHaveBeenCalledWith(HOME_SCENE_ID);
-    });
-
-    it("does not wait on a tooltip closing under the press: only a list, a menu or a dialog holds the swap", async () => {
+    it("does not wait on a tooltip closing under the press", async () => {
         // FORTY-SIXTH A — every dock seat is a tooltip's trigger; the tooltip
-        // glass keys and closes on the press is not an overlay the swap draws.
+        // glass keys and closes on the press holds nothing either.
         closing.remove();
         const tooltip = document.createElement("div");
         tooltip.setAttribute("data-leave-key", "v-tooltip");

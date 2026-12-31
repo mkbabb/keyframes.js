@@ -35,6 +35,9 @@ test.afterAll(async () => {
 
 const at = (hash) => (REMOTE ? `${base}/#${hash}` : `${base}/index.html#${hash}`);
 
+/** More than a playing frame of the die restyles: the die's own parts, the fill, the handle and the marks drawn in them. */
+const RESTYLED = 25;
+
 /** The scrub as drawn: where the handle's centre stands along the band (0 to 1), and the value it speaks. */
 const READ = () => {
     const thumb = document.querySelector('[role="slider"][aria-label="Time"]');
@@ -72,6 +75,22 @@ test("playing, the clock costs the scrub no style pass of its own", async ({ pag
     );
     // One pass a frame, and room for the second's one write to the model.
     expect(((await passes()) - from) / frames).toBeLessThan(1.25);
+});
+
+test("playing, a frame restyles what the clock moves, not all that stands inside the scrub", async ({ page }) => {
+    await playing(page);
+    const cdp = await page.context().newCDPSession(page);
+    const seen = [];
+    cdp.on("Tracing.dataCollected", ({ value }) => seen.push(...value));
+    await cdp.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"] }, transferMode: "ReportEvents" });
+    await page.waitForTimeout(2000);
+    const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r));
+    await cdp.send("Tracing.end");
+    await done;
+    const restyled = seen.filter((e) => e.name === "UpdateLayoutTree" && e.args?.elementCount > 0).map((e) => e.args.elementCount);
+    restyled.sort((a, b) => a - b);
+    expect(restyled.length).toBeGreaterThan(60);
+    expect(restyled[restyled.length >> 1], "elements restyled in the middle frame").toBeLessThan(RESTYLED);
 });
 
 test("playing, the fill moves on; paused, the fill and the spoken value agree", async ({ page }) => {
