@@ -376,7 +376,7 @@ const warmHome = (): void => emit("warmScene", props.homeScene.id);
 // touch screen a hand "enters" the trigger at the press itself.
 const warmControlSurfaces = (): void => {
     whenIdle(() => {
-        fetchChunks(["vendor-monaco", "vendor-prettier"]);
+        fetchChunks(["keyframes-editor"]);
         void import("@components/instrument/keyframes/KeyframesStringControls.vue").catch(
             () => {},
         );

@@ -12,11 +12,12 @@ import type { Plugin } from "vite";
  * hitch the hero's spin (62 to 92 ms frames at 4x).
  *
  * `skip` names chunks the page never warms at idle (the heavy vendors).
- * `vendors` lists some of them by name all the same, each with its own
- * stylesheet, for a page that fetches one on intent (the keyframes editor's,
- * when the dock's surfaces menu is reached for).
+ * `onIntent` lists some of them all the same, with their own stylesheets, under
+ * the name a page fetches them by when it is reached for (the keyframes
+ * editor's, when the dock's surfaces menu opens): the page's script names what
+ * it wants and never a vendor's chunk (proof:publish).
  */
-export function sceneChunkMapPlugin(skip: readonly string[] = [], vendors: readonly string[] = []): Plugin {
+export function sceneChunkMapPlugin(skip: readonly string[] = [], onIntent: Readonly<Record<string, readonly string[]>> = {}): Plugin {
     return {
         name: "kf-scene-chunk-map",
         enforce: "post",
@@ -56,10 +57,13 @@ export function sceneChunkMapPlugin(skip: readonly string[] = [], vendors: reado
                     walk(chunk);
                     map[chunk.name] = [...files];
                 }
-                for (const chunk of chunks.values()) {
-                    if (vendors.includes(chunk.name)) map[chunk.name] = [chunk.fileName, ...(chunk.viteMetadata?.importedCss ?? [])];
+                for (const [name, wanted] of Object.entries(onIntent)) {
+                    map[name] = wanted.flatMap((vendor) => {
+                        const chunk = [...chunks.values()].find((c) => c.name === vendor);
+                        if (!chunk) throw new Error(`kf-scene-chunk-map: the build has no ${vendor} chunk`);
+                        return [chunk.fileName, ...(chunk.viteMetadata?.importedCss ?? [])];
+                    });
                 }
-                for (const name of vendors) if (!map[name]?.length) throw new Error(`kf-scene-chunk-map: the build has no ${name} chunk`);
                 const json = JSON.stringify(map).replace(/</g, "\\u003c");
                 return html.replace("</head>", `<script type="application/json" id="kf-scene-chunks">${json}</script>\n</head>`);
             },

@@ -357,7 +357,7 @@ export default defineConfig((mode) => {
                 textInPlacePlugin(),
                 criticalCSSPlugin(),
                 notFoundPagePlugin(),
-                sceneChunkMapPlugin(lazyChunks, ["vendor-monaco", "vendor-prettier"]),
+                sceneChunkMapPlugin(lazyChunks, { "keyframes-editor": ["vendor-monaco", "vendor-prettier"] }),
                 firstLoadPlugin({
                     fonts: ["plus-jakarta-sans-latin", "fira-code-latin"],
                     engine: "public",
