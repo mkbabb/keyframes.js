@@ -35,7 +35,6 @@ test.afterAll(async () => {
 
 const at = (hash) => (REMOTE ? `${base}/#${hash}` : `${base}/index.html#${hash}`);
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
-const LANDSCAPE = { ...PHONE, viewport: { width: 844, height: 390 } };
 
 test("the head asks for no more than 440 KB, compressed, and for everything the mount waits for", async ({ request }) => {
     const html = await (await request.get(at("/").split("#")[0])).text();
@@ -81,6 +80,28 @@ test.describe("a phone", () => {
         expect(r.inlined).toBe(0);
         expect(r.body).toBe(true);
         expect(r.loaded).toContain("Plus Jakarta Sans");
+    });
+
+    test("the app is never mounted ahead of its stylesheet", async ({ page }) => {
+        await page.route(/\/assets\/index-[^/]*\.css$/, async (route) => {
+            await new Promise((r) => setTimeout(r, 1500));
+            await route.continue();
+        });
+        await page.addInitScript(() => {
+            const watch = () => {
+                const host = document.getElementById("app");
+                if (!host) return requestAnimationFrame(watch);
+                new MutationObserver((_, mo) => {
+                    if (!host.firstElementChild) return;
+                    mo.disconnect();
+                    window.__position = getComputedStyle(document.querySelector("[data-dock-tether=bottom]")).position;
+                }).observe(host, { childList: true });
+            };
+            watch();
+        });
+        await page.goto(at("/easing"), { waitUntil: "commit" });
+        await page.waitForSelector(".tile-ball");
+        expect(await page.evaluate(() => window.__position)).toBe("fixed");
     });
 
     test("the pane is set in the site's own face, on a first visit and on the next", async ({ page, context }) => {
@@ -146,14 +167,17 @@ test.describe("a phone", () => {
     });
 });
 
-for (const [name, use, hash] of [
-    ["an upright phone, the sheet open", PHONE, "/cube?sheet=1"],
-    ["an upright phone, the sheet open on Spring", PHONE, "/spring?sheet=1"],
-    ["a landscape phone", LANDSCAPE, "/cube?play=0"],
+for (const [name, hash] of [
+    ["the sheet open on the cube", "/cube?sheet=1"],
+    ["the sheet open on Spring", "/spring?sheet=1"],
 ]) {
     test.describe(name, () => {
-        test.use(use);
-        test("nothing painted moves as the page loads", async ({ page }) => {
+        test.use(PHONE);
+        test("nothing painted moves as the page loads", async ({ page, context }) => {
+            // A phone's processor: on a fast one the late room arrived before
+            // the first paint, and nothing was seen to move.
+            const cdp = await context.newCDPSession(page);
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
             await page.addInitScript(() => {
                 window.__shift = 0;
                 new PerformanceObserver((list) => {
@@ -166,7 +190,7 @@ for (const [name, use, hash] of [
             // 0.62 on the cube and 0.16 on Spring while the stage made room late.
             expect(await page.evaluate(() => window.__shift)).toBeLessThan(0.01);
             // And the sheet did open where the address says so.
-            if (hash.includes("sheet=1")) expect(page.url()).toContain("sheet=1");
+            expect(page.url()).toContain("sheet=1");
         });
     });
 }

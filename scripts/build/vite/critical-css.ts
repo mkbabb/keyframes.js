@@ -90,10 +90,12 @@ html, body {
                     `<link rel="stylesheet"([^>]*href="[^"]*index-[^"]*\\.css"[^>]*)>`,
                 );
 
+                // A `print` sheet is fetched last of all; this one is what the
+                // mount waits for (main.ts), so it says so.
                 return html.replace(
                     mainCSSLink,
                     (_, attrs) =>
-                        `${inlineStyle}\n      <link rel="stylesheet"${attrs} media="print" onload="this.media='all'">\n      <noscript><link rel="stylesheet"${attrs}></noscript>`,
+                        `${inlineStyle}\n      <link rel="stylesheet"${attrs} fetchpriority="high" media="print" onload="this.media='all'">\n      <noscript><link rel="stylesheet"${attrs}></noscript>`,
                 );
             },
         },

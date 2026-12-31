@@ -53,10 +53,23 @@ app.use(router);
 // the cube are in the boot chunk; their warm is a no-op.
 void router.isReady().then(() => warmScene(String(router.currentRoute.value.name)));
 
-// The mount waits for the engine and the address, not for a face: the faces are
+// The page's stylesheet does not block the first paint (criticalCSSPlugin holds
+// it at `media="print"` until it has loaded), so nothing else keeps the app from
+// mounting ahead of it, unstyled. On a slow line the scripts can win.
+const styled = Promise.all(
+    [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][media="print"]')].map(
+        (link) =>
+            new Promise((resolve) => {
+                link.addEventListener("load", resolve);
+                link.addEventListener("error", resolve);
+            }),
+    ),
+);
+
+// The mount waits for the sheet, the engine and the address, not for a face: the faces are
 // files the head preloads, and a dock measured in the fallback measures itself
 // again when its text changes size (glass's ResizeObserver).
-void Promise.all([warmKfEngine().catch(() => undefined), router.isReady()]).finally(
+void Promise.all([styled, warmKfEngine().catch(() => undefined), router.isReady()]).finally(
     () => {
         // LAST-TEN KF-31 — the app arrives by a short fade over the first
         // paint's ground, never whole in one frame.

@@ -3,7 +3,8 @@
  *
  * It was kept once the sheet had been measured, some frames after the first
  * paint: opened with `?sheet=1` on a phone the stage jumped up by half the
- * sheet (a layout shift of 0.62), and on a landscape phone it jumped aside.
+ * sheet (a layout shift of 0.62). A landscape phone's side sheet stands at its
+ * peek on every scene, so its room is kept too.
  */
 import { describe, expect, it } from "vitest";
 import { nextTick } from "vue";
